@@ -6,6 +6,7 @@ from app.core.exceptions import AppException
 from app.core.response import error_response
 from app.db.init import ensure_compat
 from app.modules.auth.router import router as auth_router
+from app.modules.users.router import router as users_router
 
 app = FastAPI(title="Coworking API")
 
@@ -35,3 +36,4 @@ def health():
 
 
 app.include_router(auth_router)
+app.include_router(users_router)
