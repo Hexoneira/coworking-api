@@ -1,5 +1,6 @@
 import pyotp
 from app.core.security import normalize_totp_secret
+from uuid import uuid4
 
 
 def auth_headers(client, codigo="U001", password="hash_maria_2025"):
@@ -23,10 +24,12 @@ def auth_headers(client, codigo="U001", password="hash_maria_2025"):
 
 def test_reservation_request_and_conflict(client):
     headers = auth_headers(client, "U002", "hash_carlos_2025")
+    # unique slot to avoid collisions with prior runs
+    day = 24 + (int(uuid4().hex[:2], 16) % 5)
     payload = {
         "espacio_id": "ESP01",
-        "fecha_inicio": "2030-11-24T14:00:00Z",
-        "fecha_fin": "2030-11-24T16:00:00Z",
+        "fecha_inicio": f"2031-11-{day:02d}T14:00:00Z",
+        "fecha_fin": f"2031-11-{day:02d}T16:00:00Z",
         "motivo": "Reunión de equipo"
     }
     r = client.post("/api/reservation/request", json=payload, headers=headers)
