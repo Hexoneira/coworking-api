@@ -9,6 +9,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.users.router import router as users_router
 from app.modules.loans.router import router as loans_router
 from app.modules.reservations.router import router as reservations_router
+from app.modules.visits.router import router as visits_router
 
 app = FastAPI(title="Coworking API")
 
@@ -41,3 +42,4 @@ app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(loans_router)
 app.include_router(reservations_router)
+app.include_router(visits_router)
