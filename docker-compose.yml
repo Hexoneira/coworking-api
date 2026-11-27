@@ -21,14 +21,16 @@ services:
   api:
     build: .
     env_file: .env
-    environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-coworking}:${POSTGRES_PASSWORD:-coworking}@db:5432/${POSTGRES_DB:-coworking}
-      POSTGRES_HOST: db
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
+    working_dir: /app
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-coworking}:${POSTGRES_PASSWORD:-coworking}@db:5432/${POSTGRES_DB:-coworking}
+      POSTGRES_HOST: db
+      PYTHONPATH: /app
     volumes:
       - .:/app
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
