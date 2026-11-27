@@ -31,9 +31,10 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-coworking}:${POSTGRES_PASSWORD:-coworking}@db:5432/${POSTGRES_DB:-coworking}
       POSTGRES_HOST: db
       PYTHONPATH: /app
+      PYTHONUNBUFFERED: "1"
     volumes:
       - .:/app
-    command: python -m uvicorn --app-dir /app --host 0.0.0.0 --port 8000 --reload app.main:app
+    command: sh -c "cd /app && PYTHONPATH=/app python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
 volumes:
   postgres_data:
