@@ -33,7 +33,7 @@ services:
       PYTHONPATH: /app
     volumes:
       - .:/app
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: python -m uvicorn --app-dir /app --host 0.0.0.0 --port 8000 --reload app.main:app
 
 volumes:
   postgres_data:
