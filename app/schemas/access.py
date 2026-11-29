@@ -2,36 +2,40 @@ from datetime import datetime
 from pydantic import BaseModel
 
 class ScanAccessRequest(BaseModel):
-    qr: str
+    qrToken: str
     direction: str
-    location: str | None = None
 
 class ManualAccessRequest(BaseModel):
     subjectType: str
     subjectId: str
     direction: str
     reason: str
-    location: str | None = None
 
 class AccessHost(BaseModel):
-    userId: str
-    fullName: str
+    id: str
+    displayName: str
+    groupId: str
 
 class AccessEvent(BaseModel):
-    id: str
+    accessId: str
     subjectType: str
     subjectId: str
+    displayName: str
     direction: str
-    at: datetime
-    method: str
+    occurredAt: datetime
+    entryAt: datetime
+    exitAt: datetime | None = None
     host: AccessHost | None = None
 
 class OccupancyItem(BaseModel):
+    accessId: str
     subjectType: str
-    subjectId: str
-    enteredAt: datetime
-    host: AccessHost | None = None
+    displayName: str
+    entryAt: datetime
+    host: AccessHost
 
 class CurrentOccupancy(BaseModel):
-    members: list[OccupancyItem] = []
-    guests: list[OccupancyItem] = []
+    asOf: datetime
+    totalMembers: int
+    totalGuests: int
+    items: list[OccupancyItem]

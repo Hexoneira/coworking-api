@@ -5,22 +5,25 @@ class Guest(BaseModel):
     documentNumber: str
     firstName: str
     lastName: str
-    email: EmailStr | None = None
-    phone: str | None = None
+    email: EmailStr
+    phone: str
 
 class Invitation(BaseModel):
     id: str
-    hostUserId: str
-    hostGroup: str | None = None
+    hostId: str
     guest: Guest
-    purpose: str | None = None
-    validUntil: datetime | None = None
+    spaceId: str
+    purpose: str
     status: str
-    createdAt: datetime | None = None
+    createdAt: datetime
+    validUntil: datetime
+    entryAt: datetime | None = None
+    exitAt: datetime | None = None
 
 class CreateInvitationRequest(BaseModel):
     guest: Guest
-    purpose: str
+    spaceId: str
+    purpose: str = Field(min_length=1)
     validUntil: datetime
 
 class CancelInvitationRequest(BaseModel):
@@ -32,15 +35,24 @@ class RenewInvitationRequest(BaseModel):
 class RotatePassRequest(BaseModel):
     reason: str | None = None
 
-class GuestPass(BaseModel):
-    invitationId: str
+class GuestPassInvitation(BaseModel):
+    id: str
     status: str
-    hostName: str | None = None
-    guest: Guest
-    validUntil: datetime | None = None
+    validUntil: datetime
+
+class GuestPass(BaseModel):
+    invitation: GuestPassInvitation
+    guestPassToken: str
+    guestPassPath: str
+
+class GuestPassData(BaseModel):
+    guestName: str
+    spaceName: str
+    hostName: str
+    hostGroup: str
+    validUntil: datetime
 
 class QRCredential(BaseModel):
-    subjectType: str
-    subjectId: str
-    qr: str
+    qrToken: str
     expiresAt: datetime
+    subjectType: str
