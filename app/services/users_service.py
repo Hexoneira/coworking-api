@@ -1,0 +1,151 @@
+from __future__ import annotations
+from datetime import datetime, timezone
+from sqlalchemy.orm import Session
+from app.core.auth import global_role
+from app.core.problem import AppError
+from app.core.rbac import can_manage_group, is_global_admin, is_readonly_staff, is_receptionist
+from app.core.security import generate_temporary_password, hash_password
+from app.models.tables import GrupoTrabajo, MembresiaGrupo, Usuario
+from app.repositories.users_repo import UsersRepository
+from app.schemas.auth import User
+from app.services.sessions import revoke_all_user_sessions, set_password_change_required
+
+ROLE_TO_ID = {v:k for k,v in {
+    "R01": "GLOBAL_ADMIN","R02":"MEMBER","R03":"AUDITOR","R04":"GROUP_ADMIN","R05":"SUPERVISOR","R06":"RECEPTIONIST"
+}.items()}
+
+
+def user_to_schema(u: Usuario) -> User:
+    return User(
+        id=u.codigo,
+        documentNumber=u.codigo,
+        firstName=u.nombres,
+        lastName=u.apellidos,
+        email=u.correo,
+        globalRole=global_role(u),
+        primaryGroupId=u.grupo_trabajo_id_grupo,
+        active=bool(u.estado_activo),
+        createdAt=None,
+    )
+
+
+class UsersService:
+    def __init__(self, db: Session):
+        self.db = db
+        self.repo = UsersRepository(db)
+
+    def get_user(self, actor: Usuario, user_id: str) -> User:
+        u = self.repo.get(user_id)
+        if not u:
+            raise AppError(404,'Not Found','Usuario no encontrado','NOT_FOUND')
+        if is_global_admin(actor) or is_readonly_staff(actor) or actor.codigo == user_id:
+            return user_to_schema(u)
+        if is_receptionist(actor):
+            # operational data only, no secrets - same public fields are safe
+            return user_to_schema(u)
+        raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
+
+    def list_users(self, actor: Usuario, query=None, role=None, group_id=None, active=None):
+        if not (is_global_admin(actor) or is_readonly_staff(actor)):
+            raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
+        role_id = ROLE_TO_ID.get(role, role) if role else None
+        users = self.repo.list(query=query, role=role_id, group_id=group_id, active=active)
+        return [user_to_schema(u) for u in users]
+
+    async def create_user(self, actor: Usuario, payload):
+        if not is_global_admin(actor):
+            raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
+        if self.repo.get(payload.documentNumber):
+            raise AppError(409,'Conflict','Usuario ya existe','CONFLICT')
+        if self.repo.by_email(payload.email):
+            raise AppError(409,'Conflict','Correo ya existe','CONFLICT')
+        group = self.db.get(GrupoTrabajo, payload.primaryGroupId)
+        if not group:
+            raise AppError(404,'Not Found','Grupo no encontrado','NOT_FOUND')
+        role_id = ROLE_TO_ID.get(payload.globalRole)
+        if not role_id:
+            raise AppError(400,'Validation Error','Rol inválido','VALIDATION_ERROR', errors=[{'field':'globalRole','message':'Inválido'}])
+        user = Usuario(
+            codigo=payload.documentNumber, contrasena=hash_password(payload.temporaryPassword),
+            nombres=payload.firstName, apellidos=payload.lastName, correo=payload.email,
+            totp_secret='NOT-USED', estado_activo=True, id_rol=role_id, grupo_trabajo_id_grupo=payload.primaryGroupId,
+        )
+        self.repo.save(user)
+        # upsert membership primary
+        m = self.db.get(MembresiaGrupo, {'id_codgrupo': payload.primaryGroupId, 'codigo_usuario': payload.documentNumber})
+        if not m:
+            self.db.add(MembresiaGrupo(id_codgrupo=payload.primaryGroupId, codigo_usuario=payload.documentNumber, estado='activo', periodo='2026-1'))
+        else:
+            m.estado='activo'
+            self.db.add(m)
+        await set_password_change_required(user.codigo)
+        return user_to_schema(user)
+
+    def patch_me(self, actor: Usuario, payload):
+        if payload.firstName is not None: actor.nombres = payload.firstName
+        if payload.lastName is not None: actor.apellidos = payload.lastName
+        if payload.email is not None:
+            other = self.repo.by_email(payload.email)
+            if other and other.codigo != actor.codigo:
+                raise AppError(409,'Conflict','Correo ya existe','CONFLICT')
+            actor.correo = payload.email
+        self.db.add(actor)
+        self.db.flush()
+        return user_to_schema(actor)
+
+    async def patch_user(self, actor: Usuario, user_id: str, payload):
+        if not is_global_admin(actor):
+            raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
+        u = self.repo.get(user_id)
+        if not u: raise AppError(404,'Not Found','Usuario no encontrado','NOT_FOUND')
+        if payload.firstName is not None: u.nombres = payload.firstName
+        if payload.lastName is not None: u.apellidos = payload.lastName
+        if payload.email is not None:
+            other = self.repo.by_email(payload.email)
+            if other and other.codigo != u.codigo:
+                raise AppError(409,'Conflict','Correo ya existe','CONFLICT')
+            u.correo = payload.email
+        if payload.globalRole is not None:
+            role_id = ROLE_TO_ID.get(payload.globalRole)
+            if not role_id: raise AppError(400,'Validation Error','Rol inválido','VALIDATION_ERROR',errors=[{'field':'globalRole','message':'Inválido'}])
+            u.id_rol = role_id
+        if payload.primaryGroupId is not None:
+            g = self.db.get(GrupoTrabajo, payload.primaryGroupId)
+            if not g: raise AppError(404,'Not Found','Grupo no encontrado','NOT_FOUND')
+            u.grupo_trabajo_id_grupo = payload.primaryGroupId
+        if payload.active is not None:
+            u.estado_activo = payload.active
+            if not payload.active:
+                await revoke_all_user_sessions(u.codigo)
+        self.db.add(u)
+        self.db.flush()
+        return user_to_schema(u)
+
+    async def deactivate(self, actor: Usuario, user_id: str):
+        if not is_global_admin(actor): raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
+        u=self.repo.get(user_id)
+        if not u: raise AppError(404,'Not Found','Usuario no encontrado','NOT_FOUND')
+        u.estado_activo=False
+        self.db.add(u)
+        await revoke_all_user_sessions(u.codigo)
+        return user_to_schema(u)
+
+    async def reactivate(self, actor: Usuario, user_id: str):
+        if not is_global_admin(actor): raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
+        u=self.repo.get(user_id)
+        if not u: raise AppError(404,'Not Found','Usuario no encontrado','NOT_FOUND')
+        u.estado_activo=True
+        self.db.add(u)
+        self.db.flush()
+        return user_to_schema(u)
+
+    async def password_reset(self, actor: Usuario, user_id: str):
+        if not is_global_admin(actor): raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
+        u=self.repo.get(user_id)
+        if not u: raise AppError(404,'Not Found','Usuario no encontrado','NOT_FOUND')
+        temp = generate_temporary_password()
+        u.contrasena = hash_password(temp)
+        self.db.add(u)
+        await set_password_change_required(u.codigo)
+        await revoke_all_user_sessions(u.codigo)
+        return {'temporaryPassword': temp, 'userId': u.codigo}

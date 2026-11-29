@@ -3,9 +3,12 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_session, get_current_user, require_csrf
 from app.core.config import settings
+from app.core.redis import dumps, get_redis
+from app.core.security import generate_opaque_token, hash_token
 from app.db.session import get_db
 from app.schemas.auth import AuthSessionResponse, ChangePasswordRequest, LoginRequest, LogoutAllRequest
 from app.services import auth_service
+from app.services.sessions import get_session
 
 router = APIRouter(prefix="/auth")
 
@@ -61,19 +64,13 @@ async def logout(response: Response, _=Depends(require_csrf), sess=Depends(get_c
 @router.post("/change-password", status_code=204)
 async def change_password(payload: ChangePasswordRequest, request: Request, response: Response, db: Session = Depends(get_db), user=Depends(get_current_user), _=Depends(require_csrf), sess=Depends(get_current_session)):
     new_sid = await auth_service.change_password(db, user, payload.currentPassword, payload.newPassword, sess["sid"])
-    # create fresh session and csrf
-    from app.services.sessions import get_session
     new_session = await get_session(new_sid)
-    csrf = None
+    csrf = generate_opaque_token(32)
     if new_session:
-        from app.core.security import generate_opaque_token, hash_token
-        from app.core.redis import get_redis, dumps
-        csrf = generate_opaque_token(32)
         new_session["csrf_hash"] = hash_token(csrf)
         await get_redis().set(f"session:{hash_token(new_sid)}", dumps(new_session), ex=settings.session_ttl_seconds)
     _set_session_cookie(response, new_sid)
-    if csrf:
-        _set_csrf_cookie(response, csrf)
+    _set_csrf_cookie(response, csrf)
     return Response(status_code=204)
 
 

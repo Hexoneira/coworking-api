@@ -6,7 +6,7 @@ from app.core.auth import global_role
 from app.core.problem import AppError
 from app.core.security import generate_opaque_token, hash_password, needs_rehash, verify_password
 from app.models.tables import MembresiaGrupo, Usuario
-from app.schemas.auth import AuthSessionResponse, MembershipSummary, UserSummary
+from app.schemas.auth import AuthSessionResponse, MembershipSummary, User
 from app.services.sessions import (
     clear_password_change_required,
     create_session,
@@ -40,14 +40,16 @@ def build_session_response(db: Session, user: Usuario, csrf_token: str, requires
             )
         )
     return AuthSessionResponse(
-        user=UserSummary(
+        user=User(
             id=user.codigo,
             documentNumber=user.codigo,
             firstName=user.nombres,
             lastName=user.apellidos,
             email=user.correo,
             globalRole=global_role(user),
+            primaryGroupId=user.grupo_trabajo_id_grupo,
             active=bool(user.estado_activo),
+            createdAt=None,
         ),
         memberships=memberships,
         requiresPasswordChange=requires_password_change,
@@ -82,11 +84,11 @@ async def get_session_response(db: Session, user: Usuario, session: dict) -> Aut
     return build_session_response(db, user, csrf, pwd_change)
 
 
-async def change_password(db: Session, user: Usuario, current_password: str, new_password: str, current_sid: str) -> None:
+async def change_password(db: Session, user: Usuario, current_password: str, new_password: str, current_sid: str) -> str:
     if not verify_password(current_password, user.contrasena):
         raise AppError(400, "Validation Error", "Contraseña actual inválida", "VALIDATION_ERROR", errors=[{"field": "currentPassword", "message": "Inválida"}])
-    if len(new_password) < 8:
-        raise AppError(400, "Validation Error", "Contraseña nueva inválida", "VALIDATION_ERROR", errors=[{"field": "newPassword", "message": "Debe tener al menos 8 caracteres"}])
+    if len(new_password) < 12:
+        raise AppError(400, "Validation Error", "Contraseña nueva inválida", "VALIDATION_ERROR", errors=[{"field": "newPassword", "message": "Debe tener al menos 12 caracteres"}])
     user.contrasena = hash_password(new_password)
     db.add(user)
     await clear_password_change_required(user.codigo)
