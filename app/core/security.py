@@ -1,81 +1,61 @@
-from datetime import datetime, timedelta, timezone
-from typing import Any
+from __future__ import annotations
 
 import base64
-import re
+import hashlib
+import secrets
+from typing import Any
 
-import pyotp
-from jose import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHash, VerifyMismatchError
 from passlib.context import CryptContext
 
-from app.core.config import settings
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+ph = PasswordHasher()
+legacy_bcrypt = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
 def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
-
-
-def _allow_legacy_passwords() -> bool:
-    return settings.app_env.lower() in {"development", "test", "local"}
+    return ph.hash(password)
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     if not hashed_password:
         return False
-    try:
-        if hashed_password.startswith("$2"):
-            return pwd_context.verify(plain_password, hashed_password)
-    except Exception:
-        return False
-    if _allow_legacy_passwords():
-        return plain_password == hashed_password
+    if hashed_password.startswith("$argon2"):
+        try:
+            return ph.verify(hashed_password, plain_password)
+        except (VerifyMismatchError, InvalidHash):
+            return False
+    if hashed_password.startswith("$2"):
+        try:
+            return legacy_bcrypt.verify(plain_password, hashed_password)
+        except Exception:
+            return False
     return False
 
 
-def create_access_token(subject: str, expires_in: int | None = None, extra: dict[str, Any] | None = None) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(seconds=expires_in or settings.jwt_expires_in)
-    payload: dict[str, Any] = {"sub": subject, "exp": expire}
-    if extra:
-        payload.update(extra)
-    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+def needs_rehash(hashed_password: str) -> bool:
+    if not hashed_password:
+        return True
+    if hashed_password.startswith("$argon2"):
+        try:
+            return ph.check_needs_rehash(hashed_password)
+        except Exception:
+            return True
+    return True
 
 
-def decode_token(token: str) -> dict[str, Any]:
-    return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+def generate_opaque_token(nbytes: int = 48) -> str:
+    return secrets.token_urlsafe(nbytes)
 
 
-def generate_totp_secret() -> str:
-    return pyotp.random_base32()
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def normalize_totp_secret(secret: str) -> str:
-    """Normalize/validate TOTP secrets.
-
-    Valid Base32 secrets are returned as-is. Invalid legacy seed placeholders are
-    deterministically derived into a valid Base32 secret only for dev/test/local
-    compatibility; newly generated secrets must be valid Base32.
-    """
-    raw = (secret or "").strip()
-    s = "".join(raw.upper().split())
-    if re.fullmatch(r"[A-Z2-7]+", s):
-        padding = "=" * ((8 - len(s) % 8) % 8)
-        decoded = base64.b32decode(s + padding, casefold=True)
-        if len(decoded) >= 10:
-            return s
-    if _allow_legacy_passwords():
-        import hashlib
-
-        digest = hashlib.sha256(raw.encode("utf-8")).digest()
-        return base64.b32encode(digest).decode("ascii").rstrip("=")
-    raise ValueError("Invalid TOTP secret")
+def generate_temporary_password(length: int = 18) -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%*+-_"
+    return "".join(secrets.choice(alphabet) for _ in range(length))
 
 
-def verify_totp(secret: str, code: str) -> bool:
-    try:
-        normalized = normalize_totp_secret(secret)
-        totp = pyotp.TOTP(normalized)
-        return totp.verify(code, valid_window=1)
-    except Exception:
-        return False
+def constant_time_compare(a: str, b: str) -> bool:
+    return secrets.compare_digest((a or "").encode("utf-8"), (b or "").encode("utf-8"))

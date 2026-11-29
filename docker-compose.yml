@@ -7,10 +7,27 @@ services:
     working_dir: /app
     environment:
       DATABASE_URL: ${DATABASE_URL}
-      POSTGRES_HOST: db
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       PYTHONPATH: /app
       PYTHONUNBUFFERED: "1"
     volumes:
       - .:/app:z
-    command: sh -c "cd /app && export PYTHONPATH=/app && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    command: sh -c "cd /app && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    depends_on:
+      redis:
+        condition: service_healthy
 
+  redis:
+    image: docker.io/library/redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - redis_data:/data
+
+volumes:
+  redis_data:

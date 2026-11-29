@@ -1,0 +1,5675 @@
+openapi: "3.1.0"
+info:
+  title: Coworking-UD API
+  version: "1.0.0"
+  description: API para el sistema de coworking de la Universidad Distrital
+servers:
+  - url: /api/v1
+    description: API base path
+tags:
+  - name: auth
+    description: Autenticación y sesión
+  - name: users
+    description: Gestión de usuarios
+  - name: groups
+    description: Grupos y membresías
+  - name: spaces
+    description: Espacios y disponibilidad
+  - name: reservations
+    description: Reservas de espacios
+  - name: categories
+    description: Categorías de inventario
+  - name: objects
+    description: Objetos e inventario
+  - name: loans
+    description: Préstamos de objetos
+  - name: invitations
+    description: Invitaciones y pases de invitado
+  - name: guest-pass
+    description: Autoservicio del invitado
+  - name: access-events
+    description: Credenciales QR y accesos
+  - name: incidents
+    description: Incidentes y amonestaciones
+  - name: reports
+    description: Consultas de negocio
+  - name: health
+    description: Salud del servicio
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+      description: Cookie de sesión HttpOnly para operaciones autenticadas
+    guestPassBearer:
+      type: http
+      scheme: bearer
+      description: Token de pase de invitado para autoservicio
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Token CSRF requerido en mutaciones autenticadas por cookie
+  parameters:
+    X-Request-Id:
+      name: X-Request-Id
+      in: header
+      description: Identificador de trazabilidad; el cliente puede enviarlo, el backend lo genera si no viene
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      example: "req_01JCY0E5A7K8N0Q6R2T4V8X9Z1"
+    Idempotency-Key:
+      name: Idempotency-Key
+      in: header
+      description: Clave de idempotencia para operaciones de escritura críticas; UUID o cadena opaca de 16-128 caracteres
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+      example: "idem_01JCY0E5A7K8N0Q6R2T4V8X9Z1"
+    page:
+      name: page
+      in: query
+      description: Número de página (base 1)
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    pageSize:
+      name: pageSize
+      in: query
+      description: Tamaño de página (máx 100)
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    userId:
+      name: userId
+      in: path
+      description: Identificador opaco del usuario
+      required: true
+      schema:
+        type: string
+      example: "U001"
+    groupId:
+      name: groupId
+      in: path
+      description: Identificador opaco del grupo
+      required: true
+      schema:
+        type: string
+      example: "G-AZUL"
+    spaceId:
+      name: spaceId
+      in: path
+      description: Identificador opaco del espacio
+      required: true
+      schema:
+        type: string
+      example: "ESP01"
+    reservationId:
+      name: reservationId
+      in: path
+      description: Identificador opaco de la reserva
+      required: true
+      schema:
+        type: string
+      example: "RES001"
+    loanId:
+      name: loanId
+      in: path
+      description: Identificador opaco del préstamo
+      required: true
+      schema:
+        type: string
+      example: "P001"
+    objectId:
+      name: objectId
+      in: path
+      description: Identificador opaco del objeto
+      required: true
+      schema:
+        type: string
+      example: "E001"
+    categoryId:
+      name: categoryId
+      in: path
+      description: Identificador opaco de la categoría
+      required: true
+      schema:
+        type: string
+      example: "C01"
+    invitationId:
+      name: invitationId
+      in: path
+      description: Identificador opaco de la invitación
+      required: true
+      schema:
+        type: string
+      example: "V001"
+    incidentId:
+      name: incidentId
+      in: path
+      description: Identificador opaco del incidente
+      required: true
+      schema:
+        type: string
+      example: "M001"
+  schemas:
+    Problem:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - instance
+        - code
+        - requestId
+        - errors
+      properties:
+        type:
+          type: string
+          format: uri
+          example: "https://coworking-ud.local/errors/loan-limit-exceeded"
+        title:
+          type: string
+          example: "Límite de préstamos alcanzado"
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+          example: 409
+        detail:
+          type: string
+          example: "El usuario ya tiene tres préstamos sin devolver."
+        instance:
+          type: string
+          example: "/api/v1/loans"
+        code:
+          type: string
+          example: "LOAN_LIMIT_EXCEEDED"
+        requestId:
+          type: string
+          example: "req_01JCY0E5A7K8N0Q6R2T4V8X9Z1"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValidationError"
+    ValidationError:
+      type: object
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+          example: "dueAt"
+        message:
+          type: string
+          example: "Debe ser posterior al inicio"
+    PaginatedResponse:
+      type: object
+      required:
+        - items
+        - page
+        - pageSize
+        - totalItems
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalItems:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    User:
+      type: object
+      required:
+        - id
+        - documentNumber
+        - firstName
+        - lastName
+        - email
+        - globalRole
+        - primaryGroupId
+        - active
+        - createdAt
+      properties:
+        id:
+          type: string
+          example: "U001"
+        documentNumber:
+          type: string
+          example: "20232020172"
+        firstName:
+          type: string
+          example: "Juan Carlos"
+        lastName:
+          type: string
+          example: "Quintero Rubiano"
+        email:
+          type: string
+          format: email
+          example: "juan@example.edu.co"
+        globalRole:
+          $ref: "#/components/schemas/GlobalRole"
+        primaryGroupId:
+          type: string
+          example: "G-AZUL"
+        active:
+          type: boolean
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:30:00Z"
+    MembershipSummary:
+      type: object
+      required:
+        - groupId
+        - groupName
+        - groupRole
+        - status
+      properties:
+        groupId:
+          type: string
+          example: "G-AZUL"
+        groupName:
+          type: string
+          example: "Azul"
+        groupRole:
+          $ref: "#/components/schemas/GroupRole"
+        status:
+          $ref: "#/components/schemas/MembershipStatus"
+    GlobalRole:
+      type: string
+      enum:
+        - GLOBAL_ADMIN
+        - GROUP_ADMIN
+        - MEMBER
+        - RECEPTIONIST
+        - SUPERVISOR
+        - AUDITOR
+    GroupRole:
+      type: string
+      enum:
+        - MEMBER
+        - GROUP_ADMIN
+    MembershipStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - SUSPENDED
+        - ENDED
+    Group:
+      type: object
+      required:
+        - id
+        - name
+        - description
+        - active
+        - adminCount
+        - createdAt
+      properties:
+        id:
+          type: string
+          example: "G-AZUL"
+        name:
+          type: string
+          example: "Azul"
+        description:
+          type: string
+          example: "Grupo GNU/Linux de la Universidad Distrital"
+        active:
+          type: boolean
+          example: true
+        adminCount:
+          type: integer
+          minimum: 0
+          maximum: 2
+          example: 2
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:30:00Z"
+    GroupAdministrator:
+      type: object
+      required:
+        - userId
+        - userName
+        - groupRole
+        - since
+      properties:
+        userId:
+          type: string
+          example: "U001"
+        userName:
+          type: string
+          example: "Juan Carlos Quintero"
+        groupRole:
+          $ref: "#/components/schemas/GroupRole"
+        since:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:30:00Z"
+    Membership:
+      type: object
+      required:
+        - userId
+        - groupId
+        - groupRole
+        - status
+        - period
+        - fechaIngreso
+        - fechaFin
+      properties:
+        userId:
+          type: string
+          example: "U009"
+        groupId:
+          type: string
+          example: "G-AZUL"
+        groupRole:
+          $ref: "#/components/schemas/GroupRole"
+        status:
+          $ref: "#/components/schemas/MembershipStatus"
+        period:
+          type: string
+          example: "2026-3"
+        fechaIngreso:
+          type: string
+          format: date-time
+          example: "2026-08-01T05:00:00Z"
+        fechaFin:
+          type:
+            - string
+            - "null"
+          format: date-time
+          example: "2026-12-01T05:00:00Z"
+    MembershipHistorySegment:
+      type: object
+      required:
+        - groupRole
+        - status
+        - period
+        - fechaIngreso
+        - fechaFin
+      properties:
+        groupRole:
+          $ref: "#/components/schemas/GroupRole"
+        status:
+          $ref: "#/components/schemas/MembershipStatus"
+        period:
+          type: string
+          example: "2026-3"
+        fechaIngreso:
+          type: string
+          format: date-time
+          example: "2026-08-01T05:00:00Z"
+        fechaFin:
+          type:
+            - string
+            - "null"
+          format: date-time
+          example: "2026-12-01T05:00:00Z"
+    Space:
+      type: object
+      required:
+        - id
+        - name
+        - type
+        - capacity
+        - usageMode
+        - operationalStatus
+        - locationId
+      properties:
+        id:
+          type: string
+          example: "ESP01"
+        name:
+          type: string
+          example: "Sala de Juntas Principal"
+        type:
+          $ref: "#/components/schemas/SpaceType"
+        capacity:
+          type: integer
+          minimum: 1
+          example: 8
+        usageMode:
+          $ref: "#/components/schemas/UsageMode"
+        operationalStatus:
+          $ref: "#/components/schemas/OperationalStatus"
+        locationId:
+          type: string
+          example: "D001"
+    SpaceType:
+      type: string
+      enum:
+        - MEETING_ROOM
+        - COWORKING
+    UsageMode:
+      type: string
+      enum:
+        - RESERVABLE
+        - FREE_ACCESS
+    OperationalStatus:
+      type: string
+      enum:
+        - OPERATIONAL
+        - MAINTENANCE
+        - INACTIVE
+    AvailabilityResponse:
+      type: object
+      required:
+        - startsAt
+        - endsAt
+        - items
+      properties:
+        startsAt:
+          type: string
+          format: date-time
+          example: "2026-11-28T14:00:00Z"
+        endsAt:
+          type: string
+          format: date-time
+          example: "2026-11-28T16:00:00Z"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AvailabilityItem"
+    AvailabilityItem:
+      type: object
+      required:
+        - spaceId
+        - name
+        - available
+      properties:
+        spaceId:
+          type: string
+          example: "ESP01"
+        name:
+          type: string
+          example: "Sala de Juntas Principal"
+        available:
+          type: boolean
+          example: false
+        reason:
+          type:
+            - string
+            - "null"
+          enum:
+            - RESERVATION_OVERLAP
+            - SPACE_INACTIVE
+            - SPACE_MAINTENANCE
+        conflicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AvailabilityConflict"
+    AvailabilityConflict:
+      type: object
+      required:
+        - reservationId
+        - startsAt
+        - endsAt
+      properties:
+        reservationId:
+          type: string
+          example: "RES010"
+        startsAt:
+          type: string
+          format: date-time
+          example: "2026-11-28T15:00:00Z"
+        endsAt:
+          type: string
+          format: date-time
+          example: "2026-11-28T17:00:00Z"
+    Reservation:
+      type: object
+      required:
+        - id
+        - spaceId
+        - requesterId
+        - startsAt
+        - endsAt
+        - attendeeCount
+        - reason
+        - status
+        - reviewedBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          example: "RES001"
+        spaceId:
+          type: string
+          example: "ESP01"
+        requesterId:
+          type: string
+          example: "U001"
+        startsAt:
+          type: string
+          format: date-time
+          example: "2026-11-28T14:00:00Z"
+        endsAt:
+          type: string
+          format: date-time
+          example: "2026-11-28T16:00:00Z"
+        attendeeCount:
+          type: integer
+          minimum: 1
+          example: 6
+        reason:
+          type: string
+          example: "Reunión de coordinación"
+        status:
+          $ref: "#/components/schemas/ReservationStatus"
+        reviewedBy:
+          type:
+            - string
+            - "null"
+          example: "U002"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:30:00Z"
+    ReservationStatus:
+      type: string
+      enum:
+        - PENDING
+        - APPROVED
+        - CONFIRMED
+        - REJECTED
+        - CANCELLED
+    Category:
+      type: object
+      required:
+        - id
+        - name
+        - description
+      properties:
+        id:
+          type: string
+          example: "C01"
+        name:
+          type: string
+          example: "Computadores"
+        description:
+          type: string
+          example: "Portátiles y equipos de cómputo"
+    Object:
+      type: object
+      required:
+        - id
+        - ownerGroupId
+        - categoryId
+        - name
+        - serialNumber
+        - allowsExternalLoan
+        - estimatedValue
+        - currency
+        - status
+      properties:
+        id:
+          type: string
+          example: "E001"
+        ownerGroupId:
+          type: string
+          example: "G-AZUL"
+        categoryId:
+          type: string
+          example: "C01"
+        name:
+          type: string
+          example: "Laptop Lenovo ThinkPad"
+        serialNumber:
+          type: string
+          example: "LN-2025-001"
+        allowsExternalLoan:
+          type: boolean
+          example: true
+        estimatedValue:
+          type: string
+          pattern: "^\\d+\\.\\d{2}$"
+          example: "3500000.00"
+        currency:
+          type: string
+          example: "COP"
+        status:
+          $ref: "#/components/schemas/ObjectStatus"
+    ObjectStatus:
+      type: string
+      enum:
+        - AVAILABLE
+        - ON_LOAN
+        - MAINTENANCE
+        - RESERVED
+        - RETIRED
+    ObjectHistoryEntry:
+      type: object
+      required:
+        - status
+        - changedAt
+        - observations
+      properties:
+        status:
+          $ref: "#/components/schemas/ObjectStatus"
+        changedAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:30:00Z"
+        observations:
+          type: string
+          example: "Equipo reportado con daño en pantalla"
+    Loan:
+      type: object
+      required:
+        - id
+        - objectId
+        - objectName
+        - ownerGroupId
+        - borrowerId
+        - borrowerGroupId
+        - loanKind
+        - startedAt
+        - dueAt
+        - returnedAt
+        - status
+      properties:
+        id:
+          type: string
+          example: "P001"
+        objectId:
+          type: string
+          example: "E001"
+        objectName:
+          type: string
+          example: "Laptop Lenovo ThinkPad"
+        ownerGroupId:
+          type: string
+          example: "G-AZUL"
+        borrowerId:
+          type: string
+          example: "U001"
+        borrowerGroupId:
+          type: string
+          example: "G-ROJO"
+        loanKind:
+          $ref: "#/components/schemas/LoanKind"
+        startedAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:30:00Z"
+        dueAt:
+          type: string
+          format: date-time
+          example: "2026-12-04T14:30:00Z"
+        returnedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        status:
+          $ref: "#/components/schemas/LoanStatus"
+    LoanKind:
+      type: string
+      enum:
+        - INTERNAL
+        - EXTERNAL
+    LoanStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - RETURNED
+        - DAMAGED
+        - LOST
+        - CANCELLED
+    Invitation:
+      type: object
+      required:
+        - id
+        - hostId
+        - guest
+        - spaceId
+        - purpose
+        - status
+        - createdAt
+        - validUntil
+        - entryAt
+        - exitAt
+      properties:
+        id:
+          type: string
+          example: "V001"
+        hostId:
+          type: string
+          example: "U001"
+        guest:
+          $ref: "#/components/schemas/Guest"
+        spaceId:
+          type: string
+          example: "ESP01"
+        purpose:
+          type: string
+          example: "Visita técnica"
+        status:
+          $ref: "#/components/schemas/InvitationStatus"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:30:00Z"
+        validUntil:
+          type: string
+          format: date-time
+          example: "2026-11-27T16:30:00Z"
+        entryAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        exitAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    Guest:
+      type: object
+      required:
+        - documentNumber
+        - firstName
+        - lastName
+        - email
+        - phone
+      properties:
+        documentNumber:
+          type: string
+          example: "1010101010"
+        firstName:
+          type: string
+          example: "Pedro"
+        lastName:
+          type: string
+          example: "Gonzalez"
+        email:
+          type: string
+          format: email
+          example: "pedro@example.com"
+        phone:
+          type: string
+          example: "3001234567"
+    InvitationStatus:
+      type: string
+      enum:
+        - SCHEDULED
+        - IN_PROGRESS
+        - COMPLETED
+        - EXPIRED
+        - CANCELLED
+    GuestPass:
+      type: object
+      required:
+        - invitation
+        - guestPassToken
+        - guestPassPath
+      properties:
+        invitation:
+          type: object
+          required:
+            - id
+            - status
+            - validUntil
+          properties:
+            id:
+              type: string
+              example: "V021"
+            status:
+              $ref: "#/components/schemas/InvitationStatus"
+            validUntil:
+              type: string
+              format: date-time
+              example: "2026-11-27T16:30:00Z"
+        guestPassToken:
+          type: string
+          example: "secreto-opaco-de-un-solo-envio"
+        guestPassPath:
+          type: string
+          example: "/pase/invitado"
+    GuestPassData:
+      type: object
+      required:
+        - guestName
+        - spaceName
+        - hostName
+        - hostGroup
+        - validUntil
+      properties:
+        guestName:
+          type: string
+          example: "Pedro Gonzalez"
+        spaceName:
+          type: string
+          example: "Sala de Juntas Principal"
+        hostName:
+          type: string
+          example: "Juan Carlos Quintero"
+        hostGroup:
+          type: string
+          example: "Azul"
+        validUntil:
+          type: string
+          format: date-time
+          example: "2026-11-27T16:30:00Z"
+    QRCredential:
+      type: object
+      required:
+        - qrToken
+        - expiresAt
+        - subjectType
+      properties:
+        qrToken:
+          type: string
+          example: "credencial-opaca"
+        expiresAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:31:00Z"
+        subjectType:
+          $ref: "#/components/schemas/SubjectType"
+    SubjectType:
+      type: string
+      enum:
+        - MEMBER
+        - GUEST
+    AccessEvent:
+      type: object
+      required:
+        - accessId
+        - subjectType
+        - subjectId
+        - displayName
+        - direction
+        - occurredAt
+        - entryAt
+        - exitAt
+        - host
+      properties:
+        accessId:
+          type: string
+          example: "A006"
+        subjectType:
+          $ref: "#/components/schemas/SubjectType"
+        subjectId:
+          type: string
+          example: "U001"
+        displayName:
+          type: string
+          example: "Juan Carlos Quintero"
+        direction:
+          $ref: "#/components/schemas/AccessDirection"
+        occurredAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:30:00Z"
+        entryAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:30:00Z"
+        exitAt:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        host:
+          anyOf:
+            - $ref: "#/components/schemas/AccessHost"
+            - type: "null"
+    AccessDirection:
+      type: string
+      enum:
+        - ENTRY
+        - EXIT
+    AccessHost:
+      type: object
+      required:
+        - id
+        - displayName
+        - groupId
+      properties:
+        id:
+          type: string
+          example: "U001"
+        displayName:
+          type: string
+          example: "Juan Carlos Quintero"
+        groupId:
+          type: string
+          example: "G-AZUL"
+    CurrentOccupancy:
+      type: object
+      required:
+        - asOf
+        - totalMembers
+        - totalGuests
+        - items
+      properties:
+        asOf:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:30:00Z"
+        totalMembers:
+          type: integer
+          minimum: 0
+          example: 12
+        totalGuests:
+          type: integer
+          minimum: 0
+          example: 3
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OccupancyItem"
+    OccupancyItem:
+      type: object
+      required:
+        - accessId
+        - subjectType
+        - displayName
+        - entryAt
+        - host
+      properties:
+        accessId:
+          type: string
+          example: "V021"
+        subjectType:
+          $ref: "#/components/schemas/SubjectType"
+        displayName:
+          type: string
+          example: "Pedro Gonzalez"
+        entryAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:00:00Z"
+        host:
+          $ref: "#/components/schemas/AccessHost"
+    Incident:
+      type: object
+      required:
+        - id
+        - type
+        - description
+        - occurredAt
+        - responsibleUserId
+        - responsibilityBasis
+        - status
+        - sanctionEndsAt
+        - relatedLoanId
+        - relatedInvitationId
+        - objectId
+        - spaceId
+      properties:
+        id:
+          type: string
+          example: "M001"
+        type:
+          $ref: "#/components/schemas/IncidentType"
+        description:
+          type: string
+          example: "Daño en la pantalla durante la devolución"
+        occurredAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:00:00Z"
+        responsibleUserId:
+          type: string
+          example: "U001"
+        responsibilityBasis:
+          $ref: "#/components/schemas/ResponsibilityBasis"
+        status:
+          $ref: "#/components/schemas/IncidentStatus"
+        sanctionEndsAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        relatedLoanId:
+          type:
+            - string
+            - "null"
+          example: "P001"
+        relatedInvitationId:
+          type:
+            - string
+            - "null"
+          example: "V001"
+        objectId:
+          type:
+            - string
+            - "null"
+          example: "E001"
+        spaceId:
+          type:
+            - string
+            - "null"
+          example: "ESP01"
+    IncidentType:
+      type: string
+      enum:
+        - DELAY
+        - CONDUCT
+        - DAMAGE
+        - LOSS
+        - NOAUT
+    ResponsibilityBasis:
+      type: string
+      enum:
+        - DIRECT
+        - HOST
+    IncidentStatus:
+      type: string
+      enum:
+        - UNDER_REVIEW
+        - ACTIVE
+        - SETTLED
+        - ANNULLED
+    LoginRequest:
+      type: object
+      required:
+        - documentNumber
+        - password
+      properties:
+        documentNumber:
+          type: string
+          example: "20232020172"
+        password:
+          type: string
+          format: password
+          example: "clave-temporal-segura"
+    LoginResponse:
+      type: object
+      required:
+        - user
+        - memberships
+        - requiresPasswordChange
+        - csrfToken
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        memberships:
+          type: array
+          items:
+            $ref: "#/components/schemas/MembershipSummary"
+        requiresPasswordChange:
+          type: boolean
+          example: true
+        csrfToken:
+          type: string
+          example: "token-opaco"
+    SessionResponse:
+      type: object
+      required:
+        - user
+        - memberships
+        - requiresPasswordChange
+        - csrfToken
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        memberships:
+          type: array
+          items:
+            $ref: "#/components/schemas/MembershipSummary"
+        requiresPasswordChange:
+          type: boolean
+          example: false
+        csrfToken:
+          type: string
+          example: "token-opaco"
+    ChangePasswordRequest:
+      type: object
+      required:
+        - currentPassword
+        - newPassword
+      properties:
+        currentPassword:
+          type: string
+          format: password
+        newPassword:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+    LogoutAllRequest:
+      type: object
+      required:
+        - password
+      properties:
+        password:
+          type: string
+          format: password
+    UpdateProfileRequest:
+      type: object
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+    CreateUserRequest:
+      type: object
+      required:
+        - documentNumber
+        - firstName
+        - lastName
+        - email
+        - globalRole
+        - primaryGroupId
+        - temporaryPassword
+      properties:
+        documentNumber:
+          type: string
+          example: "20242020054"
+        firstName:
+          type: string
+          example: "Sofia"
+        lastName:
+          type: string
+          example: "Zambrano Paez"
+        email:
+          type: string
+          format: email
+          example: "sofia@example.edu.co"
+        globalRole:
+          $ref: "#/components/schemas/GlobalRole"
+        primaryGroupId:
+          type: string
+          example: "G-AZUL"
+        temporaryPassword:
+          type: string
+          format: password
+          minLength: 12
+          example: "secreto-temporal-de-12-caracteres"
+    UpdateUserRequest:
+      type: object
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+        globalRole:
+          $ref: "#/components/schemas/GlobalRole"
+        primaryGroupId:
+          type: string
+    CreateGroupRequest:
+      type: object
+      required:
+        - name
+        - description
+        - initialAdminUserId
+      properties:
+        name:
+          type: string
+          example: "GLUD"
+        description:
+          type: string
+          example: "Grupo GNU/Linux de la Universidad Distrital"
+        initialAdminUserId:
+          type: string
+          example: "U001"
+    UpdateGroupRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        active:
+          type: boolean
+    CreateMembershipRequest:
+      type: object
+      required:
+        - userId
+        - groupRole
+        - period
+      properties:
+        userId:
+          type: string
+          example: "U009"
+        groupRole:
+          $ref: "#/components/schemas/GroupRole"
+        period:
+          type: string
+          example: "2026-3"
+    UpdateMembershipRequest:
+      type: object
+      required:
+        - groupRole
+        - status
+        - reason
+      properties:
+        groupRole:
+          $ref: "#/components/schemas/GroupRole"
+        status:
+          $ref: "#/components/schemas/MembershipStatus"
+        reason:
+          type: string
+          example: "Designación de segundo líder"
+    CreateSpaceRequest:
+      type: object
+      required:
+        - name
+        - typeId
+        - capacity
+        - usageMode
+        - locationId
+      properties:
+        name:
+          type: string
+          example: "Sala de Juntas Principal"
+        typeId:
+          type: string
+          example: "TE01"
+        capacity:
+          type: integer
+          minimum: 1
+          example: 8
+        usageMode:
+          $ref: "#/components/schemas/UsageMode"
+        locationId:
+          type: string
+          example: "D001"
+    UpdateSpaceRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        typeId:
+          type: string
+        capacity:
+          type: integer
+          minimum: 1
+        usageMode:
+          $ref: "#/components/schemas/UsageMode"
+        operationalStatus:
+          $ref: "#/components/schemas/OperationalStatus"
+    CreateReservationRequest:
+      type: object
+      required:
+        - spaceId
+        - startsAt
+        - endsAt
+        - attendeeCount
+        - reason
+      properties:
+        spaceId:
+          type: string
+          example: "ESP01"
+        startsAt:
+          type: string
+          format: date-time
+          example: "2026-11-28T14:00:00Z"
+        endsAt:
+          type: string
+          format: date-time
+          example: "2026-11-28T16:00:00Z"
+        attendeeCount:
+          type: integer
+          minimum: 1
+          example: 6
+        reason:
+          type: string
+          example: "Reunión de coordinación"
+    ReviewReservationRequest:
+      type: object
+      required:
+        - decision
+        - notes
+      properties:
+        decision:
+          type: string
+          enum:
+            - APPROVE
+            - REJECT
+        notes:
+          type: string
+          example: "Solicitud verificada"
+    CreateCategoryRequest:
+      type: object
+      required:
+        - name
+        - description
+      properties:
+        name:
+          type: string
+          example: "Computadores"
+        description:
+          type: string
+          example: "Portátiles y equipos de cómputo"
+    UpdateCategoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+    CreateObjectRequest:
+      type: object
+      required:
+        - categoryId
+        - name
+        - serialNumber
+        - allowsExternalLoan
+        - estimatedValue
+      properties:
+        categoryId:
+          type: string
+          example: "C01"
+        name:
+          type: string
+          example: "Portátil de coordinación"
+        serialNumber:
+          type: string
+          example: "GLUD-LAP-001"
+        allowsExternalLoan:
+          type: boolean
+          example: true
+        estimatedValue:
+          type: string
+          pattern: "^\\d+\\.\\d{2}$"
+          example: "3500000.00"
+    UpdateObjectRequest:
+      type: object
+      properties:
+        categoryId:
+          type: string
+        name:
+          type: string
+        serialNumber:
+          type: string
+        allowsExternalLoan:
+          type: boolean
+        estimatedValue:
+          type: string
+          pattern: "^\\d+\\.\\d{2}$"
+    ChangeObjectStatusRequest:
+      type: object
+      required:
+        - targetStatus
+        - observations
+      properties:
+        targetStatus:
+          type: string
+          enum:
+            - AVAILABLE
+            - MAINTENANCE
+            - RETIRED
+        observations:
+          type: string
+          example: "Equipo reportado con daño en pantalla"
+    CreateLoanRequest:
+      type: object
+      required:
+        - objectId
+        - dueAt
+      properties:
+        objectId:
+          type: string
+          example: "E001"
+        dueAt:
+          type: string
+          format: date-time
+          example: "2026-12-04T14:30:00Z"
+    ReturnLoanRequest:
+      type: object
+      required:
+        - outcome
+        - observations
+      properties:
+        outcome:
+          $ref: "#/components/schemas/ReturnOutcome"
+        observations:
+          type: string
+          example: "Se devuelve con la pantalla fracturada"
+    ReturnOutcome:
+      type: string
+      enum:
+        - RETURNED
+        - DAMAGED
+        - LOST
+    CreateInvitationRequest:
+      type: object
+      required:
+        - guest
+        - spaceId
+        - purpose
+        - validForMinutes
+      properties:
+        guest:
+          $ref: "#/components/schemas/Guest"
+        spaceId:
+          type: string
+          example: "ESP01"
+        purpose:
+          type: string
+          example: "Visita técnica"
+        validForMinutes:
+          type: integer
+          minimum: 15
+          maximum: 120
+          example: 120
+    CancelInvitationRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+    RenewInvitationRequest:
+      type: object
+      required:
+        - validForMinutes
+      properties:
+        validForMinutes:
+          type: integer
+          minimum: 15
+          maximum: 120
+          example: 60
+    RotatePassRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+    ScanAccessRequest:
+      type: object
+      required:
+        - qrToken
+        - direction
+        - checkpointId
+      properties:
+        qrToken:
+          type: string
+          example: "credencial-opaca"
+        direction:
+          $ref: "#/components/schemas/AccessDirection"
+        checkpointId:
+          type: string
+          example: "THIRD_FLOOR_RECEPTION"
+    ManualAccessRequest:
+      type: object
+      required:
+        - subjectType
+        - direction
+        - checkpointId
+        - reason
+      properties:
+        subjectType:
+          $ref: "#/components/schemas/SubjectType"
+        memberId:
+          type:
+            - string
+            - "null"
+        invitationId:
+          type:
+            - string
+            - "null"
+        direction:
+          $ref: "#/components/schemas/AccessDirection"
+        checkpointId:
+          type: string
+          example: "THIRD_FLOOR_RECEPTION"
+        reason:
+          type: string
+          example: "El teléfono del invitado quedó sin batería"
+    CreateIncidentRequest:
+      type: object
+      required:
+        - type
+        - description
+        - occurredAt
+      properties:
+        type:
+          $ref: "#/components/schemas/IncidentType"
+        description:
+          type: string
+          example: "Daño en la pantalla durante la devolución"
+        occurredAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:00:00Z"
+        relatedLoanId:
+          type:
+            - string
+            - "null"
+        relatedInvitationId:
+          type:
+            - string
+            - "null"
+        objectId:
+          type:
+            - string
+            - "null"
+        spaceId:
+          type:
+            - string
+            - "null"
+    ActivateIncidentRequest:
+      type: object
+      required:
+        - sanctionEndsAt
+        - notes
+      properties:
+        sanctionEndsAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          example: "2026-12-04T14:30:00Z"
+        notes:
+          type: string
+          example: "Responsabilidad verificada con el registro de devolución"
+    SettleOrAnnulIncidentRequest:
+      type: object
+      required:
+        - notes
+      properties:
+        notes:
+          type: string
+          example: "Se verificó la reparación y el cumplimiento de la medida"
+    GuestEntriesReportResponse:
+      type: object
+      required:
+        - hostId
+        - from
+        - to
+        - uniqueGuests
+        - totalEntries
+      properties:
+        hostId:
+          type: string
+          example: "U001"
+        from:
+          type: string
+          format: date-time
+          example: "2026-11-01T05:00:00Z"
+        to:
+          type: string
+          format: date-time
+          example: "2026-12-01T05:00:00Z"
+        uniqueGuests:
+          type: integer
+          minimum: 0
+          example: 4
+        totalEntries:
+          type: integer
+          minimum: 0
+          example: 7
+    ReservationConflict:
+      type: object
+      required:
+        - firstReservationId
+        - secondReservationId
+        - overlapStartsAt
+        - overlapEndsAt
+      properties:
+        firstReservationId:
+          type: string
+          example: "RES001"
+        secondReservationId:
+          type: string
+          example: "RES018"
+        overlapStartsAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T15:00:00Z"
+        overlapEndsAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T16:00:00Z"
+    ReservationConflictsReportResponse:
+      type: object
+      required:
+        - spaceId
+        - items
+      properties:
+        spaceId:
+          type: string
+          example: "ESP01"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReservationConflict"
+    PresenceReportResponse:
+      type: object
+      required:
+        - from
+        - to
+        - items
+      properties:
+        from:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:00:00Z"
+        to:
+          type: string
+          format: date-time
+          example: "2026-11-27T15:00:00Z"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PresenceItem"
+    PresenceItem:
+      type: object
+      required:
+        - subjectType
+        - subjectId
+        - displayName
+        - entryAt
+        - exitAt
+        - hostId
+      properties:
+        subjectType:
+          $ref: "#/components/schemas/SubjectType"
+        subjectId:
+          type: string
+          example: "1010101010"
+        displayName:
+          type: string
+          example: "Pedro Gonzalez"
+        entryAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T13:30:00Z"
+        exitAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          example: "2026-11-27T14:20:00Z"
+        hostId:
+          type: string
+          example: "U001"
+    ExternalLoansReportResponse:
+      type: object
+      required:
+        - groupId
+        - totalInventory
+        - externalLoanedObjects
+        - percentage
+        - calculatedAt
+      properties:
+        groupId:
+          type: string
+          example: "G-AZUL"
+        totalInventory:
+          type: integer
+          minimum: 0
+          example: 20
+        externalLoanedObjects:
+          type: integer
+          minimum: 0
+          example: 3
+        percentage:
+          type: string
+          pattern: "^\\d+\\.\\d{2}$"
+          example: "15.00"
+        calculatedAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T14:30:00Z"
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - degraded
+        checks:
+          type: object
+          properties:
+            database:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - up
+                    - down
+            sessionStore:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - up
+                    - down
+security:
+  - sessionCookie: []
+    csrfHeader: []
+  - guestPassBearer: []
+paths:
+  /auth/login:
+    post:
+      tags:
+        - auth
+      summary: Iniciar sesión
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Sesión creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Credenciales inválidas
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          description: Demasiados intentos
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+  /auth/session:
+    get:
+      tags:
+        - auth
+      summary: Obtener sesión actual
+      operationId: getSession
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      responses:
+        "200":
+          description: Sesión vigente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /auth/logout:
+    post:
+      tags:
+        - auth
+      summary: Cerrar sesión actual
+      operationId: logout
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      responses:
+        "204":
+          description: Sesión revocada
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /auth/change-password:
+    post:
+      tags:
+        - auth
+      summary: Cambiar contraseña
+      operationId: changePassword
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "204":
+          description: Contraseña cambiada, sesiones revocadas
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Contraseña actual inválida o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: Nueva contraseña no cumple requisitos
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /auth/logout-all:
+    post:
+      tags:
+        - auth
+      summary: Revocar todas las sesiones
+      operationId: logoutAll
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogoutAllRequest"
+      responses:
+        "204":
+          description: Todas las sesiones revocadas
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Contraseña inválida o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /users/me:
+    get:
+      tags:
+        - users
+      summary: Perfil del usuario autenticado
+      operationId: getMyProfile
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      responses:
+        "200":
+          description: Perfil con membresías y amonestaciones activas
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/User"
+                  - type: object
+                    properties:
+                      memberships:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/MembershipSummary"
+                      activeSanctions:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Incident"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    patch:
+      tags:
+        - users
+      summary: Editar perfil propio
+      operationId: updateMyProfile
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+      responses:
+        "200":
+          description: Perfil actualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Correo duplicado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /users/me/loans:
+    get:
+      tags:
+        - users
+      summary: Préstamos del usuario autenticado
+      operationId: getMyLoans
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: open
+          in: query
+          description: Solo préstamos abiertos
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Lista paginada de préstamos
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Loan"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /users/me/reservations:
+    get:
+      tags:
+        - users
+      summary: Reservas del usuario autenticado
+      operationId: getMyReservations
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: status
+          in: query
+          description: Filtrar por estado
+          required: false
+          schema:
+            $ref: "#/components/schemas/ReservationStatus"
+        - name: from
+          in: query
+          description: Fecha inicio (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Fecha fin (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Lista paginada de reservas
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Reservation"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /users/me/invitations:
+    get:
+      tags:
+        - users
+      summary: Invitaciones del usuario autenticado
+      operationId: getMyInvitations
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: status
+          in: query
+          description: Filtrar por estado
+          required: false
+          schema:
+            $ref: "#/components/schemas/InvitationStatus"
+        - name: from
+          in: query
+          description: Fecha inicio (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Fecha fin (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Lista paginada de invitaciones
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Invitation"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /users/me/incidents:
+    get:
+      tags:
+        - users
+      summary: Incidentes del usuario autenticado
+      operationId: getMyIncidents
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: status
+          in: query
+          description: Filtrar por estado
+          required: false
+          schema:
+            $ref: "#/components/schemas/IncidentStatus"
+        - name: active
+          in: query
+          description: Solo amonestaciones activas
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Lista paginada de incidentes
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Incident"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /users/me/access-credential:
+    post:
+      tags:
+        - access-events
+      summary: Generar credencial QR de corta duración para ingreso/salida
+      operationId: generateMyAccessCredential
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      responses:
+        "200":
+          description: Credencial QR generada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QRCredential"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Cuenta inactiva, sin membresía o amonestación NOAUT activa
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Ya existe un acceso abierto
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /users/me/access-events:
+    get:
+      tags:
+        - users
+      summary: Historial de accesos del usuario autenticado
+      operationId: getMyAccessEvents
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: from
+          in: query
+          description: Fecha inicio (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Fecha fin (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Lista paginada de accesos
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/AccessEvent"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /users:
+    get:
+      tags:
+        - users
+      summary: Listar usuarios
+      operationId: listUsers
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: query
+          in: query
+          description: Búsqueda por nombre, documento o correo
+          required: false
+          schema:
+            type: string
+        - name: role
+          in: query
+          description: Filtrar por rol global
+          required: false
+          schema:
+            $ref: "#/components/schemas/GlobalRole"
+        - name: groupId
+          in: query
+          description: Filtrar por grupo primario
+          required: false
+          schema:
+            type: string
+        - name: active
+          in: query
+          description: Filtrar por estado activo
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Lista paginada de usuarios
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/User"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Rol insuficiente
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    post:
+      tags:
+        - users
+      summary: Crear usuario
+      operationId: createUser
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+      responses:
+        "201":
+          description: Usuario creado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+            Idempotent-Replay:
+              schema:
+                type: boolean
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Documento o correo duplicado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: Contraseña temporal no cumple requisitos
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /users/{userId}:
+    get:
+      tags:
+        - users
+      summary: Obtener usuario por ID
+      operationId: getUser
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/userId"
+      responses:
+        "200":
+          description: Usuario encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Rol insuficiente
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Usuario no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    patch:
+      tags:
+        - users
+      summary: Actualizar usuario
+      operationId: updateUser
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/userId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+      responses:
+        "200":
+          description: Usuario actualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Usuario no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Correo duplicado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /users/{userId}/deactivate:
+    post:
+      tags:
+        - users
+      summary: Desactivar usuario
+      operationId: deactivateUser
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/userId"
+      responses:
+        "204":
+          description: Usuario desactivado
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Usuario no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /users/{userId}/reactivate:
+    post:
+      tags:
+        - users
+      summary: Reactivar usuario
+      operationId: reactivateUser
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/userId"
+      responses:
+        "204":
+          description: Usuario reactivado
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Usuario no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /users/{userId}/password-reset:
+    post:
+      tags:
+        - users
+      summary: Restablecer contraseña (admin)
+      operationId: resetUserPassword
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/userId"
+      responses:
+        "204":
+          description: Contraseña temporal establecida
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Usuario no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /groups:
+    get:
+      tags:
+        - groups
+      summary: Listar grupos
+      operationId: listGroups
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: includeInactive
+          in: query
+          description: Incluir grupos inactivos (staff)
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Lista paginada de grupos
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Group"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    post:
+      tags:
+        - groups
+      summary: Crear grupo
+      operationId: createGroup
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateGroupRequest"
+      responses:
+        "201":
+          description: Grupo creado con primer administrador
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+            Idempotent-Replay:
+              schema:
+                type: boolean
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Usuario ya tiene membresía activa o no existe
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /groups/{groupId}:
+    get:
+      tags:
+        - groups
+      summary: Obtener grupo por ID
+      operationId: getGroup
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/groupId"
+      responses:
+        "200":
+          description: Grupo encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Grupo no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    patch:
+      tags:
+        - groups
+      summary: Actualizar grupo
+      operationId: updateGroup
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/groupId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateGroupRequest"
+      responses:
+        "200":
+          description: Grupo actualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Grupo no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /groups/{groupId}/administrators:
+    get:
+      tags:
+        - groups
+      summary: Administradores vigentes en una fecha
+      operationId: getGroupAdministrators
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/groupId"
+        - name: at
+          in: query
+          description: Instante para consultar administradores vigentes (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Lista de administradores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GroupAdministrator"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es miembro del grupo ni staff
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Grupo no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /groups/{groupId}/memberships:
+    get:
+      tags:
+        - groups
+      summary: Listar membresías del grupo
+      operationId: listGroupMemberships
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/groupId"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: status
+          in: query
+          description: Filtrar por estado
+          required: false
+          schema:
+            $ref: "#/components/schemas/MembershipStatus"
+      responses:
+        "200":
+          description: Lista paginada de membresías
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Membership"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin de grupo ni staff
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Grupo no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    post:
+      tags:
+        - groups
+      summary: Crear membresía
+      operationId: createGroupMembership
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/groupId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMembershipRequest"
+      responses:
+        "201":
+          description: Membresía creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Membership"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin de grupo ni global, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Grupo o usuario no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Usuario ya tiene membresía activa, límite de admins excedido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /groups/{groupId}/memberships/{userId}:
+    get:
+      tags:
+        - groups
+      summary: Obtener membresía de un usuario en el grupo
+      operationId: getGroupMembership
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/groupId"
+        - $ref: "#/components/parameters/userId"
+      responses:
+        "200":
+          description: Membresía encontrada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Membership"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es propio, admin de grupo ni staff
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Membresía no encontrada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    patch:
+      tags:
+        - groups
+      summary: Actualizar membresía (rol o estado)
+      operationId: updateGroupMembership
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/groupId"
+        - $ref: "#/components/parameters/userId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMembershipRequest"
+      responses:
+        "200":
+          description: Membresía actualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Membership"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin de grupo ni global, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Membresía no encontrada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: No se puede retirar al último admin, límite de admins excedido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /groups/{groupId}/memberships/{userId}/history:
+    get:
+      tags:
+        - groups
+      summary: Historial de membresía
+      operationId: getGroupMembershipHistory
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/groupId"
+        - $ref: "#/components/parameters/userId"
+      responses:
+        "200":
+          description: Segmentos históricos ordenados por vigencia
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MembershipHistorySegment"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es propio, admin de grupo ni staff
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Membresía no encontrada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /spaces:
+    get:
+      tags:
+        - spaces
+      summary: Listar espacios
+      operationId: listSpaces
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: type
+          in: query
+          description: Filtrar por tipo
+          required: false
+          schema:
+            $ref: "#/components/schemas/SpaceType"
+        - name: usageMode
+          in: query
+          description: Filtrar por modo de uso
+          required: false
+          schema:
+            $ref: "#/components/schemas/UsageMode"
+        - name: operationalStatus
+          in: query
+          description: Filtrar por estado operativo
+          required: false
+          schema:
+            $ref: "#/components/schemas/OperationalStatus"
+        - name: minCapacity
+          in: query
+          description: Capacidad mínima
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Lista paginada de espacios
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Space"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    post:
+      tags:
+        - spaces
+      summary: Crear espacio
+      operationId: createSpace
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSpaceRequest"
+      responses:
+        "201":
+          description: Espacio creado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+            Idempotent-Replay:
+              schema:
+                type: boolean
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /spaces/{spaceId}:
+    get:
+      tags:
+        - spaces
+      summary: Obtener espacio por ID
+      operationId: getSpace
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/spaceId"
+      responses:
+        "200":
+          description: Espacio encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Espacio no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    patch:
+      tags:
+        - spaces
+      summary: Actualizar espacio
+      operationId: updateSpace
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/spaceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSpaceRequest"
+      responses:
+        "200":
+          description: Espacio actualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Espacio no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /spaces/availability:
+    get:
+      tags:
+        - spaces
+      summary: Consultar disponibilidad
+      operationId: getSpacesAvailability
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - name: startsAt
+          in: query
+          description: Inicio del intervalo (RFC3339)
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: endsAt
+          in: query
+          description: Fin del intervalo (RFC3339)
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: type
+          in: query
+          description: Filtrar por tipo
+          required: false
+          schema:
+            $ref: "#/components/schemas/SpaceType"
+        - name: minCapacity
+          in: query
+          description: Capacidad mínima
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Disponibilidad por espacio
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AvailabilityResponse"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: Parámetros inválidos
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /reservations:
+    get:
+      tags:
+        - reservations
+      summary: Listar reservas
+      operationId: listReservations
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: requesterId
+          in: query
+          description: Filtrar por solicitante
+          required: false
+          schema:
+            type: string
+        - name: spaceId
+          in: query
+          description: Filtrar por espacio
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: Filtrar por estado (BLOCKING = pendientes, aprobadas, confirmadas)
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          description: Fecha inicio (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Fecha fin (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Lista paginada de reservas
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Reservation"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    post:
+      tags:
+        - reservations
+      summary: Crear reserva
+      operationId: createReservation
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReservationRequest"
+      responses:
+        "201":
+          description: Reserva creada (PENDING)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+            Idempotent-Replay:
+              schema:
+                type: boolean
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Sin membresía activa, amonestación activa o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Solapamiento con otra reserva
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: Intervalo inválido o capacidad excedida
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /reservations/{reservationId}:
+    get:
+      tags:
+        - reservations
+      summary: Obtener reserva por ID
+      operationId: getReservation
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/reservationId"
+      responses:
+        "200":
+          description: Reserva encontrada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es titular ni staff
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Reserva no encontrada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /reservations/{reservationId}/review:
+    post:
+      tags:
+        - reservations
+      summary: Revisar reserva (aprobar o rechazar)
+      operationId: reviewReservation
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/reservationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewReservationRequest"
+      responses:
+        "200":
+          description: Reserva revisada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Reserva no encontrada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Estado de reserva no admite la transición
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /reservations/{reservationId}/cancel:
+    post:
+      tags:
+        - reservations
+      summary: Cancelar reserva
+      operationId: cancelReservation
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/reservationId"
+      responses:
+        "200":
+          description: Reserva cancelada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es titular ni admin global, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Reserva no encontrada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: La reserva no admite cancelación (ya terminada o estado inválido)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /categories:
+    get:
+      tags:
+        - categories
+      summary: Listar categorías
+      operationId: listCategories
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+      responses:
+        "200":
+          description: Lista paginada de categorías
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Category"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    post:
+      tags:
+        - categories
+      summary: Crear categoría
+      operationId: createCategory
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCategoryRequest"
+      responses:
+        "201":
+          description: Categoría creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /categories/{categoryId}:
+    patch:
+      tags:
+        - categories
+      summary: Actualizar categoría
+      operationId: updateCategory
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/categoryId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCategoryRequest"
+      responses:
+        "200":
+          description: Categoría actualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Categoría no encontrada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /objects:
+    get:
+      tags:
+        - objects
+      summary: Listar objetos (inventario)
+      operationId: listObjects
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: ownerGroupId
+          in: query
+          description: Filtrar por grupo propietario
+          required: false
+          schema:
+            type: string
+        - name: categoryId
+          in: query
+          description: Filtrar por categoría
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: Filtrar por estado
+          required: false
+          schema:
+            $ref: "#/components/schemas/ObjectStatus"
+        - name: allowsExternalLoan
+          in: query
+          description: Filtrar por préstamo externo permitido
+          required: false
+          schema:
+            type: boolean
+        - name: query
+          in: query
+          description: Búsqueda por nombre o serial
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Lista paginada de objetos
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Object"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /groups/{groupId}/objects:
+    post:
+      tags:
+        - objects
+      summary: Registrar objeto en un grupo
+      operationId: createObject
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/groupId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateObjectRequest"
+      responses:
+        "201":
+          description: Objeto creado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Object"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+            Idempotent-Replay:
+              schema:
+                type: boolean
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin del grupo ni global, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Grupo no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: SerialNumber duplicado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /objects/{objectId}:
+    get:
+      tags:
+        - objects
+      summary: Obtener objeto por ID
+      operationId: getObject
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/objectId"
+      responses:
+        "200":
+          description: Objeto encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Object"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Objeto no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    patch:
+      tags:
+        - objects
+      summary: Actualizar objeto
+      operationId: updateObject
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/objectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateObjectRequest"
+      responses:
+        "200":
+          description: Objeto actualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Object"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin del grupo propietario ni global, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Objeto no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: SerialNumber duplicado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /objects/{objectId}/status:
+    post:
+      tags:
+        - objects
+      summary: Cambiar estado del objeto
+      operationId: changeObjectStatus
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/objectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeObjectStatusRequest"
+      responses:
+        "200":
+          description: Estado cambiado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Object"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin del grupo propietario ni global, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Objeto no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: No se puede poner AVAILABLE si tiene préstamo abierto
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /objects/{objectId}/history:
+    get:
+      tags:
+        - objects
+      summary: Historial de estados del objeto
+      operationId: getObjectHistory
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/objectId"
+      responses:
+        "200":
+          description: Historial cronológico
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ObjectHistoryEntry"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Sin alcance sobre el objeto
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Objeto no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /loans:
+    get:
+      tags:
+        - loans
+      summary: Listar préstamos
+      operationId: listLoans
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: borrowerId
+          in: query
+          description: Filtrar por prestatario (me = autenticado)
+          required: false
+          schema:
+            type: string
+        - name: ownerGroupId
+          in: query
+          description: Filtrar por grupo propietario
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: Filtrar por estado
+          required: false
+          schema:
+            $ref: "#/components/schemas/LoanStatus"
+        - name: open
+          in: query
+          description: Solo préstamos abiertos
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Lista paginada de préstamos
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Loan"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    post:
+      tags:
+        - loans
+      summary: Crear préstamo
+      operationId: createLoan
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLoanRequest"
+      responses:
+        "201":
+          description: Préstamo creado (ACTIVE)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+            Idempotent-Replay:
+              schema:
+                type: boolean
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Sin membresía, amonestación activa, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Objeto no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Objeto no disponible, límite de préstamos excedido, préstamo externo no permitido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: dueAt inválido (no posterior a inicio o > 7 días)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /loans/{loanId}:
+    get:
+      tags:
+        - loans
+      summary: Obtener préstamo por ID
+      operationId: getLoan
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/loanId"
+      responses:
+        "200":
+          description: Préstamo encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es titular, admin propietario ni staff
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Préstamo no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /loans/{loanId}/return:
+    post:
+      tags:
+        - loans
+      summary: Confirmar devolución
+      operationId: returnLoan
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/loanId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReturnLoanRequest"
+      responses:
+        "200":
+          description: Devolución confirmada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+            Idempotent-Replay:
+              schema:
+                type: boolean
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin del grupo propietario ni global, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Préstamo no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Préstamo ya cerrado o cancelado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /loans/{loanId}/cancel:
+    post:
+      tags:
+        - loans
+      summary: Anular préstamo (solo admin global)
+      operationId: cancelLoan
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/loanId"
+      responses:
+        "200":
+          description: Préstamo anulado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Préstamo no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Préstamo ya entregado físicamente
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /invitations:
+    get:
+      tags:
+        - invitations
+      summary: Listar invitaciones
+      operationId: listInvitations
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: hostId
+          in: query
+          description: Filtrar por anfitrión (me = autenticado)
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: Filtrar por estado
+          required: false
+          schema:
+            $ref: "#/components/schemas/InvitationStatus"
+        - name: from
+          in: query
+          description: Fecha inicio (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Fecha fin (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Lista paginada de invitaciones
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Invitation"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    post:
+      tags:
+        - invitations
+      summary: Crear invitación
+      operationId: createInvitation
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInvitationRequest"
+      responses:
+        "201":
+          description: Invitación creada con pase secreto
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestPass"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+            Idempotent-Replay:
+              schema:
+                type: boolean
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Sin membresía, amonestación activa, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Anfitrión ya tiene una invitación abierta
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: validForMinutes fuera de rango
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /invitations/{invitationId}:
+    get:
+      tags:
+        - invitations
+      summary: Obtener invitación por ID
+      operationId: getInvitation
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/invitationId"
+      responses:
+        "200":
+          description: Invitación encontrada (sin pase secreto)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es anfitrión, recepción ni staff
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Invitación no encontrada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /invitations/{invitationId}/cancel:
+    post:
+      tags:
+        - invitations
+      summary: Cancelar invitación (antes del ingreso)
+      operationId: cancelInvitation
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/invitationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelInvitationRequest"
+      responses:
+        "200":
+          description: Invitación cancelada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es anfitrión ni admin global, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Invitación no encontrada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Invitación ya ingresada o estado no permite cancelación
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /invitations/{invitationId}/renew:
+    post:
+      tags:
+        - invitations
+      summary: Renovar vigencia de invitación (una vez)
+      operationId: renewInvitation
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/invitationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenewInvitationRequest"
+      responses:
+        "200":
+          description: Invitación renovada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es anfitrión o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Invitación no encontrada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Invitación ya expirada, ya ingresada o ya renovada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /invitations/{invitationId}/rotate-pass:
+    post:
+      tags:
+        - invitations
+      summary: Rotar pase de invitado
+      operationId: rotateInvitationPass
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/invitationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RotatePassRequest"
+      responses:
+        "200":
+          description: Pase rotado (nuevo guestPassToken)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - guestPassToken
+                  - guestPassPath
+                properties:
+                  guestPassToken:
+                    type: string
+                  guestPassPath:
+                    type: string
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es anfitrión ni admin global, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Invitación no encontrada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Invitación en estado que no permite rotación
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /guest-pass:
+    get:
+      tags:
+        - guest-pass
+      summary: Consultar datos del pase de invitado
+      operationId: getGuestPass
+      security:
+        - guestPassBearer: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      responses:
+        "200":
+          description: Datos mínimos del pase
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestPassData"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Pase inválido o expirado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /guest-pass/access-credential:
+    post:
+      tags:
+        - guest-pass
+      summary: Generar credencial QR para ingreso/salida
+      operationId: generateGuestAccessCredential
+      security:
+        - guestPassBearer: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      responses:
+        "200":
+          description: Credencial QR generada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QRCredential"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Pase inválido o expirado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Anfitrión sin membresía activa o con amonestación activa
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Invitación no permite ingreso (expirada, cancelada, ya en curso)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /access-events/scan:
+    post:
+      tags:
+        - access-events
+      summary: Escanear QR y registrar entrada/salida
+      operationId: scanAccess
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScanAccessRequest"
+      responses:
+        "201":
+          description: Acceso registrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessEvent"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+            Idempotent-Replay:
+              schema:
+                type: boolean
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente, QR inválido o expirado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es recepción ni admin global, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: QR reutilizado, ingreso duplicado, salida sin entrada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "410":
+          description: Credencial QR expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /access-events/manual:
+    post:
+      tags:
+        - access-events
+      summary: Registro manual de acceso
+      operationId: manualAccess
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManualAccessRequest"
+      responses:
+        "201":
+          description: Acceso manual registrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessEvent"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+            Idempotent-Replay:
+              schema:
+                type: boolean
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es recepción ni admin global, o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Ingreso duplicado, salida sin entrada, reglas de ingreso no cumplidas
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /access-events/current:
+    get:
+      tags:
+        - access-events
+      summary: Ocupación actual unificada
+      operationId: getCurrentOccupancy
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      responses:
+        "200":
+          description: Ocupación actual
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentOccupancy"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es recepción, supervisor, auditor ni admin global
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /access-events:
+    get:
+      tags:
+        - access-events
+      summary: Historial unificado de accesos
+      operationId: listAccessEvents
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: subjectType
+          in: query
+          description: Filtrar por tipo de sujeto
+          required: false
+          schema:
+            $ref: "#/components/schemas/SubjectType"
+        - name: subjectId
+          in: query
+          description: Filtrar por ID de sujeto
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          description: Fecha inicio (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Fecha fin (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Lista paginada de accesos
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/AccessEvent"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es recepción, supervisor, auditor ni admin global
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /incidents:
+    get:
+      tags:
+        - incidents
+      summary: Listar incidentes
+      operationId: listIncidents
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/pageSize"
+        - name: responsibleUserId
+          in: query
+          description: Filtrar por responsable
+          required: false
+          schema:
+            type: string
+        - name: type
+          in: query
+          description: Filtrar por tipo
+          required: false
+          schema:
+            $ref: "#/components/schemas/IncidentType"
+        - name: status
+          in: query
+          description: Filtrar por estado
+          required: false
+          schema:
+            $ref: "#/components/schemas/IncidentStatus"
+        - name: active
+          in: query
+          description: Solo amonestaciones activas
+          required: false
+          schema:
+            type: boolean
+        - name: from
+          in: query
+          description: Fecha inicio (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Fecha fin (RFC3339)
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Lista paginada de incidentes
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedResponse"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Incident"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    post:
+      tags:
+        - incidents
+      summary: Registrar incidente
+      operationId: createIncident
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateIncidentRequest"
+      responses:
+        "201":
+          description: Incidente creado (UNDER_REVIEW)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+            Idempotent-Replay:
+              schema:
+                type: boolean
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Rol insuficiente o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Recurso relacionado no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: Faltan relaciones obligatorias para determinar responsable
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /incidents/{incidentId}:
+    get:
+      tags:
+        - incidents
+      summary: Obtener incidente por ID
+      operationId: getIncident
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/incidentId"
+      responses:
+        "200":
+          description: Incidente encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es involucrado ni staff con alcance
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Incidente no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /incidents/{incidentId}/activate:
+    post:
+      tags:
+        - incidents
+      summary: Activar amonestación
+      operationId: activateIncident
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/incidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivateIncidentRequest"
+      responses:
+        "200":
+          description: Amonestación activada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Incidente no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Incidente ya tiene amonestación activa
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: sanctionEndsAt no es futuro
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /incidents/{incidentId}/settle:
+    post:
+      tags:
+        - incidents
+      summary: Saldar amonestación
+      operationId: settleIncident
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/incidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettleOrAnnulIncidentRequest"
+      responses:
+        "200":
+          description: Amonestación saldada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Incidente no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Incidente no tiene amonestación activa
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /incidents/{incidentId}/annul:
+    post:
+      tags:
+        - incidents
+      summary: Anular amonestación
+      operationId: annulIncident
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/incidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettleOrAnnulIncidentRequest"
+      responses:
+        "200":
+          description: Amonestación anulada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: JSON mal formado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es admin global o CSRF inválido
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Incidente no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Incidente no tiene amonestación activa
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /reports/guest-entries:
+    get:
+      tags:
+        - reports
+      summary: Invitados ingresados por anfitrión en un periodo
+      operationId: getGuestEntriesReport
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - name: hostId
+          in: query
+          description: ID del anfitrión
+          required: true
+          schema:
+            type: string
+        - name: from
+          in: query
+          description: Fecha inicio (RFC3339)
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Fecha fin (RFC3339)
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Reporte de ingresos de invitados
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestEntriesReportResponse"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: Parámetros inválidos
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es propio ni staff
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /reports/reservation-conflicts:
+    get:
+      tags:
+        - reports
+      summary: Conflictos de reservas de un espacio y día
+      operationId: getReservationConflictsReport
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - name: spaceId
+          in: query
+          description: ID del espacio
+          required: true
+          schema:
+            type: string
+        - name: from
+          in: query
+          description: Fecha inicio (RFC3339)
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Fecha fin (RFC3339)
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Conflictos de reservas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationConflictsReportResponse"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: Parámetros inválidos
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es supervisor ni admin global
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /reports/presence:
+    get:
+      tags:
+        - reports
+      summary: Personas presentes durante un incidente
+      operationId: getPresenceReport
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - name: from
+          in: query
+          description: Fecha inicio ventana (RFC3339)
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Fecha fin ventana (RFC3339)
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Presencia en la ventana
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresenceReportResponse"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "400":
+          description: Parámetros inválidos
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es recepción, supervisor ni admin global
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /groups/{groupId}/reports/external-loans:
+    get:
+      tags:
+        - reports
+      summary: Porcentaje de inventario prestado a otros grupos
+      operationId: getExternalLoansReport
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+        - $ref: "#/components/parameters/groupId"
+      responses:
+        "200":
+          description: Reporte de préstamos externos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalLoansReportResponse"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "401":
+          description: Sesión ausente o expirada
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: No es miembro del grupo
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Grupo no encontrado
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /health/live:
+    get:
+      tags:
+        - health
+      summary: Liveness probe
+      operationId: healthLive
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      responses:
+        "200":
+          description: Proceso responde
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "429":
+          description: Demasiadas solicitudes
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /health/ready:
+    get:
+      tags:
+        - health
+      summary: Readiness probe
+      operationId: healthReady
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/X-Request-Id"
+      responses:
+        "200":
+          description: PostgreSQL y almacén de sesiones disponibles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+        "429":
+          description: Demasiadas solicitudes
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: Dependencia indispensable no disponible
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
