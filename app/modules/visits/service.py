@@ -23,9 +23,9 @@ class VisitsService:
         )
         self.repo.create_externo(externo)
         visita_id = self.repo.next_visita_id()
-        codigo_acceso = f"VIS-{token_hex(3).upper()}"
+        codigo_acceso = f"VIS-{token_hex(8).upper()}"
         caducidad = now + timedelta(hours=8)
-        qr_payload = f"COWORKING_VIS|{visita_id}|QR|{int(now.replace(tzinfo=timezone.utc).timestamp())}|SIG"
+        qr_payload = f"COWORKING_VIS|{visita_id}|{token_hex(16)}"
         visita = Visita(
             id_invitacion=visita_id,
             fecha_creacion=now,

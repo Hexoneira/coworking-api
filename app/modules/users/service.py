@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import secrets
 
 from sqlalchemy.orm import Session
 
@@ -19,7 +20,6 @@ class UsersService:
             "nombres": user.nombres,
             "apellidos": user.apellidos,
             "correo": user.correo,
-            "totp_secret": user.totp_secret,
             "estado_activo": user.estado_activo,
             "rol": {
                 "id_rol": "MEMB" if user.id_rol in {"R02", "MEMB"} else user.id_rol,
@@ -38,13 +38,16 @@ class UsersService:
         if not user:
             raise not_found()
         now = datetime.now(timezone.utc)
+        apellido = (user.apellidos or "").strip()
+        initial = f"{apellido.split()[0][0]}." if apellido else "U."
+        qr_token = secrets.token_urlsafe(32)
         return {
             "codigo": user.codigo,
-            "nombre": f"{user.nombres} {user.apellidos.split()[0][0]}.",
+            "nombre": f"{user.nombres} {initial}",
             "grupo": user.grupo_trabajo_id_grupo,
             "rol": "MIEMBRE" if user.id_rol in {"R02", "MEMB"} else user.id_rol,
-            "qr_payload": f"COWORKING|{user.codigo}|SECRET|{int(now.timestamp())}|SIG",
-            "valid_until": (now + timedelta(days=365)).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "qr_payload": f"COWORKING|{user.codigo}|{qr_token}",
+            "valid_until": (now + timedelta(minutes=15)).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         }
 
     def membership(self, codigo: str):

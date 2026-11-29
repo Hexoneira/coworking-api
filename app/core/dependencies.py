@@ -1,5 +1,5 @@
 from fastapi import Depends, Header
-from jose import JWTError
+from jose import ExpiredSignatureError, JWTError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppException
@@ -14,14 +14,16 @@ def get_current_user(authorization: str | None = Header(default=None), db: Sessi
     token = authorization.split(" ", 1)[1].strip()
     try:
         payload = decode_token(token)
-    except JWTError:
+    except ExpiredSignatureError:
         raise AppException(401, "Token expirado", "TOKEN_EXPIRED")
+    except JWTError:
+        raise AppException(401, "Token inválido", "INVALID_CREDENTIALS")
     if payload.get("type") == "2fa_pending":
         raise AppException(401, "Token inválido", "INVALID_CREDENTIALS")
     codigo = payload.get("sub")
     if not codigo:
-        raise AppException(401, "Token expirado", "TOKEN_EXPIRED")
+        raise AppException(401, "Token inválido", "INVALID_CREDENTIALS")
     user = AuthRepository(db).get_by_codigo(codigo)
-    if not user:
+    if not user or not user.estado_activo:
         raise AppException(401, "Token inválido", "INVALID_CREDENTIALS")
     return user

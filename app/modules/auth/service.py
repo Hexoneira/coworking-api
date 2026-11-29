@@ -1,4 +1,4 @@
-from jose import JWTError
+from jose import ExpiredSignatureError, JWTError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -49,7 +49,7 @@ class AuthService:
 
     def login(self, payload):
         user = self.repo.get_by_codigo(payload.codigo)
-        if not user or not verify_password(payload.contrasena, user.contrasena):
+        if not user or not user.estado_activo or not verify_password(payload.contrasena, user.contrasena):
             raise AppException(401, "Credenciales inválidas", "INVALID_CREDENTIALS")
 
         if user.totp_secret:
@@ -75,15 +75,17 @@ class AuthService:
         token = authorization.split(" ", 1)[1].strip()
         try:
             decoded = decode_token(token)
-        except JWTError:
+        except ExpiredSignatureError:
             raise AppException(401, "Token expirado", "TOKEN_EXPIRED")
+        except JWTError:
+            raise AppException(401, "Token inválido", "INVALID_CREDENTIALS")
 
         user_code = decoded.get("sub")
         if decoded.get("type") != "2fa_pending" or not user_code:
             raise AppException(401, "Token inválido", "INVALID_CREDENTIALS")
 
         user = self.repo.get_by_codigo(user_code)
-        if not user or not verify_totp(user.totp_secret, payload.codigo):
+        if not user or not user.estado_activo or not verify_totp(user.totp_secret, payload.codigo):
             raise AppException(401, "Código TOTP inválido", "INVALID_CREDENTIALS")
 
         access = create_access_token(user.codigo)

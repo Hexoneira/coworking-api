@@ -1,6 +1,9 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import base64
+import re
+
 import pyotp
 from jose import jwt
 from passlib.context import CryptContext
@@ -14,6 +17,10 @@ def hash_password(password: str) -> str:
     return pwd_context.hash(password)
 
 
+def _allow_legacy_passwords() -> bool:
+    return settings.app_env.lower() in {"development", "test", "local"}
+
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     if not hashed_password:
         return False
@@ -21,8 +28,10 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         if hashed_password.startswith("$2"):
             return pwd_context.verify(plain_password, hashed_password)
     except Exception:
-        pass
-    return plain_password == hashed_password
+        return False
+    if _allow_legacy_passwords():
+        return plain_password == hashed_password
+    return False
 
 
 def create_access_token(subject: str, expires_in: int | None = None, extra: dict[str, Any] | None = None) -> str:
@@ -42,18 +51,21 @@ def generate_totp_secret() -> str:
 
 
 def normalize_totp_secret(secret: str) -> str:
-    # Seed data includes short placeholders; pad deterministically for TOTP compatibility.
-    s = "".join(ch for ch in (secret or "").upper() if ch.isalnum())
-    if not s:
-        s = pyotp.random_base32()
-    while len(s) < 32:
-        s += s
-    return s[:32]
+    # Strict Base32 validation. Do not mutate secrets by padding/repeating.
+    s = "".join((secret or "").strip().upper().split())
+    if not re.fullmatch(r"[A-Z2-7]+", s):
+        raise ValueError("Invalid TOTP secret")
+    padding = "=" * ((8 - len(s) % 8) % 8)
+    decoded = base64.b32decode(s + padding, casefold=True)
+    if len(decoded) < 10:
+        raise ValueError("TOTP secret too short")
+    return s
 
 
 def verify_totp(secret: str, code: str) -> bool:
     try:
-        totp = pyotp.TOTP(normalize_totp_secret(secret))
+        normalized = normalize_totp_secret(secret)
+        totp = pyotp.TOTP(normalized)
         return totp.verify(code, valid_window=1)
     except Exception:
         return False
