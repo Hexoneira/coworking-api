@@ -25,4 +25,10 @@ async def ready():
     redis_ok = await redis_ping()
     if not db_ok or not redis_ok:
         raise AppError(503, "Service Unavailable", "Dependencias no listas", "SERVICE_UNAVAILABLE", errors=[{"field": "db", "message": str(db_ok)}, {"field": "redis", "message": str(redis_ok)}])
-    return {"status": "ready"}
+    return {
+        "status": "ok",
+        "checks": {
+            "database": {"status": "up"},
+            "sessionStore": {"status": "up"},
+        },
+    }

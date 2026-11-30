@@ -148,6 +148,7 @@ class AccessService:
                 if v.fecha_hora_ingreso:
                     events.append(AccessEvent(accessId=v.id_invitacion+':IN',subjectType='GUEST',subjectId=v.id_invitacion,displayName=name,direction='ENTRY',occurredAt=v.fecha_hora_ingreso,entryAt=v.fecha_hora_ingreso,exitAt=v.fecha_hora_salida,host=host))
                 if v.fecha_hora_salida:
-                    events.append(AccessEvent(accessId=v.id_invitacion+':OUT',subjectType='GUEST',subjectId=v.id_invitacion,displayName=name,direction='EXIT',occurredAt=v.fecha_hora_salida,entryAt=v.fecha_hora_ingreso,exitAt=v.fecha_hora_salida,host=host))
+                    entry_at = v.fecha_hora_ingreso or v.fecha_hora_salida
+                    events.append(AccessEvent(accessId=v.id_invitacion+':OUT',subjectType='GUEST',subjectId=v.id_invitacion,displayName=name,direction='EXIT',occurredAt=v.fecha_hora_salida,entryAt=entry_at,exitAt=v.fecha_hora_salida,host=host))
         events.sort(key=lambda e: e.occurredAt, reverse=True)
         return events

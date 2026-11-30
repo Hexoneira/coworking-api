@@ -58,7 +58,8 @@ async def logout(response: Response, _=Depends(require_csrf), sess=Depends(get_c
     await auth_service.logout(sess["sid"])
     response.delete_cookie(settings.session_cookie_name, path="/")
     response.delete_cookie(settings.csrf_cookie_name, path="/")
-    return Response(status_code=204)
+    response.status_code = 204
+    return response
 
 
 @router.post("/change-password", status_code=204)
@@ -71,7 +72,8 @@ async def change_password(payload: ChangePasswordRequest, request: Request, resp
         await get_redis().set(f"session:{hash_token(new_sid)}", dumps(new_session), ex=settings.session_ttl_seconds)
     _set_session_cookie(response, new_sid)
     _set_csrf_cookie(response, csrf)
-    return Response(status_code=204)
+    response.status_code = 204
+    return response
 
 
 @router.post("/logout-all", status_code=204)
@@ -79,4 +81,5 @@ async def logout_all(payload: LogoutAllRequest, response: Response, db: Session 
     await auth_service.logout_all(db, user, payload.password)
     response.delete_cookie(settings.session_cookie_name, path="/")
     response.delete_cookie(settings.csrf_cookie_name, path="/")
-    return Response(status_code=204)
+    response.status_code = 204
+    return response

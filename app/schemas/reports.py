@@ -1,46 +1,50 @@
 from datetime import datetime
-from pydantic import BaseModel
 
-class GuestEntriesReportItem(BaseModel):
-    invitationId: str
-    guestName: str
-    enteredAt: datetime | None = None
-    exitedAt: datetime | None = None
+from pydantic import BaseModel, ConfigDict, Field
+
 
 class GuestEntriesReportResponse(BaseModel):
     hostId: str
-    from_: datetime
+    from_: datetime = Field(alias="from")
     to: datetime
+    uniqueGuests: int
     totalEntries: int
-    items: list[GuestEntriesReportItem] = []
+
+    model_config = ConfigDict(populate_by_name=True)
+
 
 class ReservationConflict(BaseModel):
-    reservationId: str
-    spaceId: str
-    startsAt: datetime
-    endsAt: datetime
-    conflictsWith: list[str] = []
+    firstReservationId: str
+    secondReservationId: str
+    overlapStartsAt: datetime
+    overlapEndsAt: datetime
+
 
 class ReservationConflictsReportResponse(BaseModel):
     spaceId: str
-    from_: datetime
-    to: datetime
-    items: list[ReservationConflict] = []
+    items: list[ReservationConflict]
+
 
 class PresenceItem(BaseModel):
     subjectType: str
     subjectId: str
-    fullName: str | None = None
-    enteredAt: datetime | None = None
-    exitedAt: datetime | None = None
+    displayName: str
+    entryAt: datetime
+    exitAt: datetime | None = None
+    hostId: str
+
 
 class PresenceReportResponse(BaseModel):
-    from_: datetime
+    from_: datetime = Field(alias="from")
     to: datetime
-    items: list[PresenceItem] = []
+    items: list[PresenceItem]
+
+    model_config = ConfigDict(populate_by_name=True)
+
 
 class ExternalLoansReportResponse(BaseModel):
     groupId: str
-    totalObjects: int
-    objectsLoanedExternally: int
-    percentage: float
+    totalInventory: int
+    externalLoanedObjects: int
+    percentage: str
+    calculatedAt: datetime

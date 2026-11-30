@@ -101,6 +101,8 @@ async def reactivate_user(userId: str, db: Session = Depends(get_db), user=Depen
     return await UsersService(db).reactivate(user, userId)
 
 
-@router.post('/users/{userId}/password-reset')
-async def password_reset_user(userId: str, db: Session = Depends(get_db), user=Depends(get_current_user), _=Depends(require_csrf)):
-    return await UsersService(db).password_reset(user, userId)
+@router.post('/users/{userId}/password-reset', status_code=204)
+async def password_reset_user(userId: str, response: Response, db: Session = Depends(get_db), user=Depends(get_current_user), _=Depends(require_csrf)):
+    await UsersService(db).password_reset(user, userId)
+    response.status_code = 204
+    return response

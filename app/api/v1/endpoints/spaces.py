@@ -28,6 +28,10 @@ async def create_space(request:Request,payload:CreateSpaceRequest,db:Session=Dep
     return body
 
 
+@router.get('/spaces/availability', response_model=AvailabilityResponse)
+async def availability(startsAt:datetime=Query(...), endsAt:datetime=Query(...), spaceId:str|None=None, db:Session=Depends(get_db), user=Depends(get_current_user)):
+    return SpacesService(db).availability(startsAt, endsAt, spaceId)
+
 @router.get('/spaces/{spaceId}', response_model=Space)
 async def get_space(spaceId:str,db:Session=Depends(get_db),user=Depends(get_current_user)):
     return SpacesService(db).get(spaceId)
@@ -36,8 +40,3 @@ async def get_space(spaceId:str,db:Session=Depends(get_db),user=Depends(get_curr
 @router.patch('/spaces/{spaceId}', response_model=Space)
 async def patch_space(spaceId:str,payload:UpdateSpaceRequest,db:Session=Depends(get_db),user=Depends(get_current_user),_=Depends(require_csrf)):
     return SpacesService(db).patch(user,spaceId,payload)
-
-
-@router.get('/spaces/availability', response_model=AvailabilityResponse)
-async def availability(startsAt:datetime=Query(...), endsAt:datetime=Query(...), spaceId:str|None=None, db:Session=Depends(get_db), user=Depends(get_current_user)):
-    return SpacesService(db).availability(startsAt, endsAt, spaceId)
