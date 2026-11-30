@@ -54,6 +54,8 @@ class SpacesService:
         return space_to_schema(s)
     def availability(self, starts_at: datetime, ends_at: datetime, space_id: str | None = None):
         if ends_at <= starts_at: raise AppError(400,'Validation Error','Intervalo inválido','VALIDATION_ERROR', errors=[{'field':'endsAt','message':'Debe ser posterior a startsAt'}])
+        start_cmp = starts_at.replace(tzinfo=None)
+        end_cmp = ends_at.replace(tzinfo=None)
         stmt=select(Espacio)
         if space_id: stmt=stmt.where(Espacio.id_espacio==space_id)
         spaces=self.db.execute(stmt).scalars().all()
@@ -64,7 +66,7 @@ class SpacesService:
             conflicts=[]
             reservations=self.db.execute(select(ReservaEspacio).where(ReservaEspacio.id_espacio==s.id_espacio)).scalars().all()
             for r in reservations:
-                if r.id_estado_reserva in active_states and r.fecha_hora_inicio < ends_at and r.fecha_hora_fin > starts_at:
+                if r.id_estado_reserva in active_states and r.fecha_hora_inicio < end_cmp and r.fecha_hora_fin > start_cmp:
                     conflicts.append(AvailabilityConflict(reservationId=r.id_reserva, startsAt=r.fecha_hora_inicio, endsAt=r.fecha_hora_fin))
             reason=None
             available=len(conflicts)==0 and schema.operationalStatus=='OPERATIONAL'
