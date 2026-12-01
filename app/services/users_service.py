@@ -1,11 +1,12 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from app.core.auth import global_role
 from app.core.problem import AppError
 from app.core.rbac import can_manage_group, is_global_admin, is_readonly_staff, is_receptionist
 from app.core.security import generate_temporary_password, hash_password
-from app.models.tables import GrupoTrabajo, MembresiaGrupo, Usuario
+from app.models.tables import GrupoTrabajo, HistoricoMembresia, MembresiaGrupo, Usuario
 from app.repositories.users_repo import UsersRepository
 from app.schemas.auth import User
 from app.services.sessions import revoke_all_user_sessions, set_password_change_required
@@ -15,7 +16,14 @@ ROLE_TO_ID = {v:k for k,v in {
 }.items()}
 
 
-def user_to_schema(u: Usuario) -> User:
+def _user_created_at(db: Session, user_id: str) -> datetime | None:
+    row = db.query(func.min(HistoricoMembresia.fecha_ingreso)).filter(HistoricoMembresia.codigo_usuario == user_id).scalar()
+    if row and row.tzinfo is None:
+        row = row.replace(tzinfo=timezone.utc)
+    return row
+
+
+def user_to_schema(db: Session, u: Usuario) -> User:
     return User(
         id=u.codigo,
         documentNumber=u.codigo,
@@ -25,7 +33,7 @@ def user_to_schema(u: Usuario) -> User:
         globalRole=global_role(u),
         primaryGroupId=u.grupo_trabajo_id_grupo,
         active=bool(u.estado_activo),
-        createdAt=None,
+        createdAt=_user_created_at(db, u.codigo),
     )
 
 
@@ -39,10 +47,10 @@ class UsersService:
         if not u:
             raise AppError(404,'Not Found','Usuario no encontrado','NOT_FOUND')
         if is_global_admin(actor) or is_readonly_staff(actor) or actor.codigo == user_id:
-            return user_to_schema(u)
+            return user_to_schema(self.db, u)
         if is_receptionist(actor):
             # operational data only, no secrets - same public fields are safe
-            return user_to_schema(u)
+            return user_to_schema(self.db, u)
         raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
 
     def list_users(self, actor: Usuario, query=None, role=None, group_id=None, active=None):
@@ -50,7 +58,7 @@ class UsersService:
             raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
         role_id = ROLE_TO_ID.get(role, role) if role else None
         users = self.repo.list(query=query, role=role_id, group_id=group_id, active=active)
-        return [user_to_schema(u) for u in users]
+        return [user_to_schema(self.db, u) for u in users]
 
     async def create_user(self, actor: Usuario, payload):
         if not is_global_admin(actor):
@@ -79,7 +87,7 @@ class UsersService:
             m.estado='activo'
             self.db.add(m)
         await set_password_change_required(user.codigo)
-        return user_to_schema(user)
+        return user_to_schema(self.db, user)
 
     def patch_me(self, actor: Usuario, payload):
         if payload.firstName is not None: actor.nombres = payload.firstName
@@ -91,7 +99,7 @@ class UsersService:
             actor.correo = payload.email
         self.db.add(actor)
         self.db.flush()
-        return user_to_schema(actor)
+        return user_to_schema(self.db, actor)
 
     async def patch_user(self, actor: Usuario, user_id: str, payload):
         if not is_global_admin(actor):
@@ -119,7 +127,7 @@ class UsersService:
                 await revoke_all_user_sessions(u.codigo)
         self.db.add(u)
         self.db.flush()
-        return user_to_schema(u)
+        return user_to_schema(self.db, u)
 
     async def deactivate(self, actor: Usuario, user_id: str):
         if not is_global_admin(actor): raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
@@ -128,7 +136,7 @@ class UsersService:
         u.estado_activo=False
         self.db.add(u)
         await revoke_all_user_sessions(u.codigo)
-        return user_to_schema(u)
+        return user_to_schema(self.db, u)
 
     async def reactivate(self, actor: Usuario, user_id: str):
         if not is_global_admin(actor): raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
@@ -137,7 +145,7 @@ class UsersService:
         u.estado_activo=True
         self.db.add(u)
         self.db.flush()
-        return user_to_schema(u)
+        return user_to_schema(self.db, u)
 
     async def password_reset(self, actor: Usuario, user_id: str):
         if not is_global_admin(actor): raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')

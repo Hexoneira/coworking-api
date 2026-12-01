@@ -11,8 +11,8 @@ from app.schemas.reservations import CreateReservationRequest, Reservation, Revi
 STATUS_BY_ID={'ER01':'APPROVED','ER02':'CANCELLED','ER03':'PENDING','ER04':'APPROVED','ER05':'REJECTED'}
 ID_BY_DECISION={'APPROVE':'ER04','REJECT':'ER05'}
 
-def to_schema(r: ReservaEspacio, reason: str | None = None) -> Reservation:
-    return Reservation(id=r.id_reserva, spaceId=r.id_espacio, requesterId=r.id_usuario, startsAt=r.fecha_hora_inicio, endsAt=r.fecha_hora_fin, attendeeCount=1, reason=reason, status=STATUS_BY_ID.get(r.id_estado_reserva,r.id_estado_reserva), reviewedBy=None, createdAt=None)
+def to_schema(r: ReservaEspacio, reason: str | None = None, created_at=None) -> Reservation:
+    return Reservation(id=r.id_reserva, spaceId=r.id_espacio, requesterId=r.id_usuario, startsAt=r.fecha_hora_inicio, endsAt=r.fecha_hora_fin, attendeeCount=1, reason=reason, status=STATUS_BY_ID.get(r.id_estado_reserva,r.id_estado_reserva), reviewedBy=None, createdAt=created_at)
 
 class ReservationsService:
     def __init__(self, db: Session): self.db=db
@@ -24,20 +24,20 @@ class ReservationsService:
         rows=self.db.execute(stmt.order_by(ReservaEspacio.fecha_hora_inicio.desc())).scalars().all()
         out=[]
         for r in rows:
-            reason=self._get_reason(r.id_reserva)
-            s=to_schema(r, reason)
+            reason, created_at = self._get_reason(r.id_reserva)
+            s=to_schema(r, reason, created_at)
             if status and s.status!=status: continue
             if is_global_admin(actor) or actor.codigo==r.id_usuario or requester_id==actor.codigo:
                 out.append(s)
             elif is_global_admin(actor):
                 out.append(s)
         if is_global_admin(actor):
-            return [to_schema(r,self._get_reason(r.id_reserva)) for r in rows if not status or to_schema(r).status==status]
+            return [to_schema(r, *self._get_reason(r.id_reserva)) for r in rows if not status or to_schema(r).status==status]
         return out
 
     def _get_reason(self, reservation_id: str):
-        row=self.db.execute(text("SELECT reason FROM reservation_reason WHERE reservation_id=:id"), {'id':reservation_id}).mappings().first()
-        return row['reason'] if row else None
+        row=self.db.execute(text("SELECT reason, created_at FROM reservation_reason WHERE reservation_id=:id"), {'id':reservation_id}).mappings().first()
+        return (row['reason'], row['created_at']) if row else (None, None)
 
     def _set_reason(self, reservation_id: str, reason: str):
         self.db.execute(text("INSERT INTO reservation_reason (reservation_id, reason, created_at) VALUES (:id,:reason,NOW()) ON CONFLICT (reservation_id) DO UPDATE SET reason=EXCLUDED.reason"), {'id':reservation_id,'reason':reason})
@@ -62,14 +62,16 @@ class ReservationsService:
         self.db.add(r)
         self._set_reason(rid, payload.reason)
         self.db.flush()
-        return to_schema(r, payload.reason)
+        reason, created_at = self._get_reason(rid)
+        return to_schema(r, reason, created_at)
 
     def get(self, actor, reservation_id: str):
         r=self.db.get(ReservaEspacio, reservation_id)
         if not r: raise AppError(404,'Not Found','Reserva no encontrada','NOT_FOUND')
         if not (is_global_admin(actor) or actor.codigo==r.id_usuario):
             raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
-        return to_schema(r, self._get_reason(r.id_reserva))
+        reason, created_at = self._get_reason(r.id_reserva)
+        return to_schema(r, reason, created_at)
 
     def review(self, actor, reservation_id: str, payload: ReviewReservationRequest):
         if not is_global_admin(actor): raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
@@ -79,7 +81,8 @@ class ReservationsService:
         self.db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k,0))"), {'k':f"coworking:space:{r.id_espacio}"})
         r.id_estado_reserva=ID_BY_DECISION[payload.decision]
         self.db.add(r); self.db.flush()
-        return to_schema(r, self._get_reason(r.id_reserva))
+        reason, created_at = self._get_reason(r.id_reserva)
+        return to_schema(r, reason, created_at)
 
     def cancel(self, actor, reservation_id: str):
         r=self.db.get(ReservaEspacio, reservation_id)
@@ -88,4 +91,5 @@ class ReservationsService:
             raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
         r.id_estado_reserva='ER02'
         self.db.add(r); self.db.flush()
-        return to_schema(r, self._get_reason(r.id_reserva))
+        reason, created_at = self._get_reason(r.id_reserva)
+        return to_schema(r, reason, created_at)

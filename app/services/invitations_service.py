@@ -1,5 +1,5 @@
 from __future__ import annotations
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -30,7 +30,11 @@ class InvitationsService:
         meta=self._get_meta(v.id_invitacion)
         ex=self.db.get(Externo, v.id_externo)
         guest=Guest(documentNumber=ex.codigo if ex else v.id_externo, firstName=ex.nombres if ex else 'Invitado', lastName=ex.apellidos if ex else '', email=ex.correo if ex and ex.correo else 'unknown@example.com', phone=ex.telefono if ex and ex.telefono else '0000000000')
-        valid_until=meta.get('valid_until') or (v.fecha_creacion + timedelta(hours=2))
+        valid_until=meta.get('valid_until')
+        if valid_until is None:
+            valid_until = v.fecha_creacion + timedelta(hours=2)
+        if valid_until.tzinfo is None:
+            valid_until = valid_until.replace(tzinfo=timezone.utc)
         return Invitation(id=v.id_invitacion, hostId=v.id_usuario_anfitrion, guest=guest, spaceId=v.id_espacio, purpose=meta.get('purpose') or 'Visita', status=INV_STATUS_MAP.get(v.estado,v.estado), createdAt=v.fecha_creacion, validUntil=valid_until, entryAt=v.fecha_hora_ingreso, exitAt=v.fecha_hora_salida)
 
     def _has_active_sanction(self, user_id: str) -> bool:
@@ -85,10 +89,11 @@ class InvitationsService:
             ex.nombres, ex.apellidos, ex.correo, ex.telefono = guest.firstName, guest.lastName, guest.email, guest.phone
             self.db.add(ex)
         vid=f"V-{uuid4().hex[:12].upper()}"
-        now=datetime.utcnow()
+        now=datetime.now(timezone.utc)
+        valid_until = now + timedelta(minutes=payload.validForMinutes)
         v=Visita(id_invitacion=vid, fecha_creacion=now, fecha_hora_ingreso=None, fecha_hora_salida=None, estado='Pendiente', id_usuario_anfitrion=actor.codigo, id_externo=ex.codigo, id_espacio=payload.spaceId)
         self.db.add(v)
-        self._set_meta(vid, payload.purpose, payload.validUntil)
+        self._set_meta(vid, payload.purpose, valid_until)
         token=generate_opaque_token(48)
         await self._store_guest_pass_token(token, vid)
         self.db.flush()

@@ -47,7 +47,8 @@ async def login(payload: LoginRequest, response: Response, db: Session = Depends
 
 @router.get("/session", response_model=AuthSessionResponse)
 async def session(request: Request, response: Response, db: Session = Depends(get_db), user=Depends(get_current_user), sess=Depends(get_current_session)):
-    body = await auth_service.get_session_response(db, user, sess)
+    cookie_csrf = request.cookies.get(settings.csrf_cookie_name)
+    body = await auth_service.get_session_response(db, user, sess, cookie_csrf)
     _set_session_cookie(response, request.state.session_id)
     _set_csrf_cookie(response, body.csrfToken)
     return body

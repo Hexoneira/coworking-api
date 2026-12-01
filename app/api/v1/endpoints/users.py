@@ -13,9 +13,9 @@ router = APIRouter()
 
 
 @router.get('/users/me', response_model=UserResponse)
-async def get_me(user=Depends(get_current_user)):
+async def get_me(db: Session = Depends(get_db), user=Depends(get_current_user)):
     from app.services.users_service import user_to_schema
-    return user_to_schema(user)
+    return user_to_schema(db, user)
 
 
 @router.patch('/users/me', response_model=UserResponse)
