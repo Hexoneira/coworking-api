@@ -15,8 +15,15 @@ from pathlib import Path
 from app.db.connection import connect
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+ALLOWED_DIRS = ("db",)
+
+
 def apply_sql_file(path: str) -> int:
-    sql = Path(path).read_text(encoding="utf-8")
+    target = (REPO_ROOT / path).resolve() if not Path(path).is_absolute() else Path(path).resolve()
+    if not any(target.is_relative_to(REPO_ROOT / d) for d in ALLOWED_DIRS):
+        raise SystemExit(f"Ruta fuera de {ALLOWED_DIRS}: {path}")
+    sql = target.read_text(encoding="utf-8")
     conn = connect()
     try:
         info = conn.info
