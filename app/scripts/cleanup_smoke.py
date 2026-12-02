@@ -3,35 +3,25 @@ from __future__ import annotations
 import argparse
 import asyncio
 
-from sqlalchemy import bindparam, text
-
 from app.core.redis import close_redis, get_redis
-from app.db.session import SessionLocal
+from app.db.connection import connect, execute, fetch_all
 
-# Sufijos generados por las dos corridas del smoke de integración.
+# Sufijos generados por las corridas del smoke de integración v1.
 SMOKE_SUFFIXES = ("3c484d07", "ff76f091")
-SENTINEL = ["__none__"]
 
 
-def _ids(db, sql: str, **params):
-    stmt = text(sql)
-    for name, value in params.items():
-        stmt = stmt.bindparams(bindparam(name, expanding=True))
-    return [row[0] for row in db.execute(stmt, {k: v or SENTINEL for k, v in params.items()}).fetchall()]
+def _ids(conn, sql: str, **params) -> list[str]:
+    return [r[0] for r in fetch_all(conn, sql, params)]
 
 
-def _delete(db, table: str, column: str, ids: list[str]) -> int:
+def _delete(conn, table: str, column: str, ids: list[str]) -> int:
     if not ids:
         return 0
-    stmt = text(f'DELETE FROM "{table}" WHERE "{column}" IN :ids').bindparams(bindparam("ids", expanding=True))
-    return db.execute(stmt, {"ids": ids}).rowcount
+    return execute(conn, f'DELETE FROM "{table}" WHERE "{column}" = ANY(%(ids)s)', {"ids": ids})
 
 
-def _delete_where(db, table: str, where: str, params: dict) -> int:
-    stmt = text(f'DELETE FROM "{table}" WHERE {where}')
-    for name in params:
-        stmt = stmt.bindparams(bindparam(name, expanding=True))
-    return db.execute(stmt, {k: v or SENTINEL for k, v in params.items()}).rowcount
+def _delete_where(conn, table: str, where: str, params: dict) -> int:
+    return execute(conn, f'DELETE FROM "{table}" WHERE {where}', params)
 
 
 async def _cleanup_redis() -> int:
@@ -50,49 +40,46 @@ async def main() -> None:
     parser.add_argument("--apply", action="store_true", help="Ejecuta el borrado. Sin esto solo muestra el plan.")
     args = parser.parse_args()
 
-    with SessionLocal() as db:
-        user_ids = _ids(db, 'SELECT codigo FROM "Usuario" WHERE codigo LIKE \'SMOKEU-%\'')
-        group_ids = _ids(db, 'SELECT id_grupo FROM "GrupoTrabajo" WHERE nombre LIKE \'SMOKE-G-%\'')
+    conn = connect()
+    try:
+        user_ids = _ids(conn, 'SELECT codigo FROM "Usuario" WHERE codigo LIKE %(pat)s', {"pat": "SMOKEU-%"})
+        group_ids = _ids(conn, 'SELECT id_grupo FROM "GrupoTrabajo" WHERE nombre LIKE %(pat)s', {"pat": "SMOKE-G-%"})
         category_ids = _ids(
-            db,
-            'SELECT id_categoria FROM "CategoriaObjeto" '
-            'WHERE nombre LIKE \'SMOKE-C-%\' OR (nombre = \'otro\' AND descripcion = \'otro\')',
+            conn,
+            'SELECT id_categoria FROM "CategoriaObjeto" WHERE nombre LIKE %(pat)s OR (nombre = %(n)s AND descripcion = %(d)s)',
+            {"pat": "SMOKE-C-%", "n": "otro", "d": "otro"},
         )
-        object_ids = _ids(db, 'SELECT id_elemento FROM "Elemento" WHERE nombre LIKE \'SMOKE-O-%\'')
-        space_ids = _ids(db, 'SELECT id_espacio FROM "Espacio" WHERE nombre LIKE \'SMOKE-S-%\'')
-        guest_ids = _ids(db, 'SELECT codigo FROM "Externo" WHERE codigo LIKE \'SMOKEG-%\'')
+        object_ids = _ids(conn, 'SELECT id_elemento FROM "Elemento" WHERE nombre LIKE %(pat)s', {"pat": "SMOKE-O-%"})
+        space_ids = _ids(conn, 'SELECT id_espacio FROM "Espacio" WHERE nombre LIKE %(pat)s', {"pat": "SMOKE-S-%"})
+        guest_ids = _ids(conn, 'SELECT codigo FROM "Externo" WHERE codigo LIKE %(pat)s', {"pat": "SMOKEG-%"})
         visit_ids = _ids(
-            db,
-            'SELECT id_invitacion FROM "Visita" '
-            'WHERE id_usuario_anfitrion IN :uids OR id_externo IN :gids OR id_espacio IN :sids',
-            uids=user_ids, gids=guest_ids, sids=space_ids,
+            conn,
+            'SELECT id_invitacion FROM "Visita" WHERE id_usuario_anfitrion = ANY(%(uids)s) OR id_externo = ANY(%(gids)s) OR id_espacio = ANY(%(sids)s)',
+            {"uids": user_ids or ["__none__"], "gids": guest_ids or ["__none__"], "sids": space_ids or ["__none__"]},
         )
         loan_ids = _ids(
-            db,
-            'SELECT id_prestamo FROM "Prestamo" '
-            'WHERE id_usuario_solicitante IN :uids OR id_elemento IN :oids',
-            uids=user_ids, oids=object_ids,
+            conn,
+            'SELECT id_prestamo FROM "Prestamo" WHERE id_usuario_solicitante = ANY(%(uids)s) OR id_elemento = ANY(%(oids)s)',
+            {"uids": user_ids or ["__none__"], "oids": object_ids or ["__none__"]},
         )
         reservation_ids = _ids(
-            db,
-            'SELECT id_reserva FROM "ReservaEspacio" '
-            'WHERE id_usuario IN :uids OR id_espacio IN :sids',
-            uids=user_ids, sids=space_ids,
+            conn,
+            'SELECT id_reserva FROM "ReservaEspacio" WHERE id_usuario = ANY(%(uids)s) OR id_espacio = ANY(%(sids)s)',
+            {"uids": user_ids or ["__none__"], "sids": space_ids or ["__none__"]},
         )
         incident_ids = _ids(
-            db,
-            'SELECT id_multa FROM "Incidente" '
-            'WHERE id_usuario IN :uids OR id_prestamo_relacionado IN :lids '
-            'OR id_visita_relacionada IN :vids OR id_elemento_involucrado IN :oids '
-            'OR id_espacio_involucrado IN :sids OR descripcion LIKE \'smoke%\'',
-            uids=user_ids, lids=loan_ids, vids=visit_ids, oids=object_ids, sids=space_ids,
+            conn,
+            """SELECT id_multa FROM "Incidente"
+               WHERE id_usuario = ANY(%(uids)s) OR id_prestamo_relacionado = ANY(%(lids)s)
+                  OR id_visita_relacionada = ANY(%(vids)s) OR id_elemento_involucrado = ANY(%(oids)s)
+                  OR id_espacio_involucrado = ANY(%(sids)s) OR descripcion LIKE %(desc)s""",
+            {"uids": user_ids or ["__none__"], "lids": loan_ids or ["__none__"], "vids": visit_ids or ["__none__"],
+             "oids": object_ids or ["__none__"], "sids": space_ids or ["__none__"], "desc": "smoke%"},
         )
         access_ids = _ids(
-            db,
-            'SELECT id_acceso FROM "AccesoMiembro" '
-            "WHERE codigo_usuario IN :uids OR (id_acceso ~ '^A-[0-9A-F]{12}$' "
-            "AND fecha_hora_ingreso >= '2026-11-30')",
-            uids=user_ids,
+            conn,
+            'SELECT id_acceso FROM "AccesoMiembro" WHERE codigo_usuario = ANY(%(uids)s) OR (id_acceso ~ %(regex)s AND fecha_hora_ingreso >= %(since)s)',
+            {"uids": user_ids or ["__none__"], "regex": "^A-[0-9A-F]{12}$", "since": "2026-11-30"},
         )
 
         plan = {
@@ -114,47 +101,50 @@ async def main() -> None:
 
         if not args.apply:
             print("\nDRY RUN. No se borró nada. Para aplicar: --apply")
+            conn.rollback()
             return
 
         deleted = {
-            "reservation_reason": _delete(db, "reservation_reason", "reservation_id", reservation_ids),
-            "invitation_meta": _delete(db, "invitation_meta", "invitation_id", visit_ids),
+            "reservation_reason": _delete(conn, "reservation_reason", "reservation_id", reservation_ids),
+            "invitation_meta": _delete(conn, "invitation_meta", "invitation_id", visit_ids),
             "HistorialEstadoObjeto": _delete_where(
-                db,
-                "HistorialEstadoObjeto",
-                'id_objeto IN :oids OR id_usuario_reporta IN :uids',
-                {"oids": object_ids, "uids": user_ids},
+                conn, "HistorialEstadoObjeto",
+                'id_objeto = ANY(%(oids)s) OR id_usuario_reporta = ANY(%(uids)s)',
+                {"oids": object_ids or ["__none__"], "uids": user_ids or ["__none__"]},
             ),
-            "Incidente": _delete(db, "Incidente", "id_multa", incident_ids),
-            "Prestamo": _delete(db, "Prestamo", "id_prestamo", loan_ids),
-            "ReservaEspacio": _delete(db, "ReservaEspacio", "id_reserva", reservation_ids),
-            "Visita": _delete(db, "Visita", "id_invitacion", visit_ids),
-            "AccesoMiembro": _delete(db, "AccesoMiembro", "id_acceso", access_ids),
+            "Incidente": _delete(conn, "Incidente", "id_multa", incident_ids),
+            "Prestamo": _delete(conn, "Prestamo", "id_prestamo", loan_ids),
+            "ReservaEspacio": _delete(conn, "ReservaEspacio", "id_reserva", reservation_ids),
+            "Visita": _delete(conn, "Visita", "id_invitacion", visit_ids),
+            "AccesoMiembro": _delete(conn, "AccesoMiembro", "id_acceso", access_ids),
             "HistoricoMembresia": _delete_where(
-                db,
-                "HistoricoMembresia",
-                'codigo_usuario IN :uids OR id_grupo IN :gids',
-                {"uids": user_ids, "gids": group_ids},
+                conn, "HistoricoMembresia",
+                'codigo_usuario = ANY(%(uids)s) OR id_grupo = ANY(%(gids)s)',
+                {"uids": user_ids or ["__none__"], "gids": group_ids or ["__none__"]},
             ),
             "Membresia_Grupo": _delete_where(
-                db,
-                "Membresia_Grupo",
-                'codigo_usuario IN :uids OR id_codgrupo IN :gids',
-                {"uids": user_ids, "gids": group_ids},
+                conn, "Membresia_Grupo",
+                'codigo_usuario = ANY(%(uids)s) OR id_codgrupo = ANY(%(gids)s)',
+                {"uids": user_ids or ["__none__"], "gids": group_ids or ["__none__"]},
             ),
-            "Elemento": _delete(db, "Elemento", "id_elemento", object_ids),
-            "Espacio": _delete(db, "Espacio", "id_espacio", space_ids),
-            "Externo": _delete(db, "Externo", "codigo", guest_ids),
-            "GrupoTrabajo": _delete(db, "GrupoTrabajo", "id_grupo", group_ids),
-            "Usuario": _delete(db, "Usuario", "codigo", user_ids),
-            "CategoriaObjeto": _delete(db, "CategoriaObjeto", "id_categoria", category_ids),
+            "Elemento": _delete(conn, "Elemento", "id_elemento", object_ids),
+            "Espacio": _delete(conn, "Espacio", "id_espacio", space_ids),
+            "Externo": _delete(conn, "Externo", "codigo", guest_ids),
+            "GrupoTrabajo": _delete(conn, "GrupoTrabajo", "id_grupo", group_ids),
+            "Usuario": _delete(conn, "Usuario", "codigo", user_ids),
+            "CategoriaObjeto": _delete(conn, "CategoriaObjeto", "id_categoria", category_ids),
         }
-        db.commit()
+        conn.commit()
         print("\nBORRADO")
         for table, count in deleted.items():
             print(f"  {table:24} {count}")
-        redis_removed = await _cleanup_redis()
-        print(f"  idempotency keys Redis   {redis_removed}")
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    redis_removed = await _cleanup_redis()
+    print(f"  idempotency keys Redis   {redis_removed}")
 
 
 if __name__ == "__main__":

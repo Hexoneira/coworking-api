@@ -337,3 +337,15 @@ INSERT INTO "HistoricoMembresia" ("id_historico","codigo_usuario","id_grupo","id
 ('HM003','U003','G-ROJO','R03','2025-02-01 08:00:00',NULL,'activo'),
 ('HM004','U004','G-VERDE','R04','2025-02-01 08:00:00',NULL,'activo'),
 ('HM005','U005','G-AMARILLO','R05','2025-02-01 08:00:00',NULL,'activo');
+
+-- =====================================================================
+-- CATÁLOGOS V1 (idempotentes)
+-- =====================================================================
+
+INSERT INTO "EstadoMulta" ("id_estado", "codigo", "descripcion")
+SELECT 'EM06', 'ABIERTA', 'Abierta'
+WHERE NOT EXISTS (SELECT 1 FROM "EstadoMulta" WHERE "id_estado" = 'EM06');
+
+INSERT INTO "Rol" ("id_rol", "nombre", "descripcion")
+SELECT 'R06', 'Recepción', 'Accesos, pases y ocupación'
+WHERE NOT EXISTS (SELECT 1 FROM "Rol" WHERE "id_rol" = 'R06');

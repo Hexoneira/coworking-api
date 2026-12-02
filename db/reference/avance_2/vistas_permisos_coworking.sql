@@ -74,8 +74,8 @@ WHERE em."codigo" IN ('ACTIVA', 'PAG')
 -- No pueden modificar datos, solo visualizar
 -- =====================================================================
 
-CREATE ROLE "rol_consulta" NOLOGIN;
-GRANT CONNECT ON DATABASE "mi_base" TO "rol_consulta";
+DO $do$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rol_consulta') THEN CREATE ROLE "rol_consulta" NOLOGIN; END IF; END $do$;
+GRANT CONNECT ON DATABASE "coworking" TO "rol_consulta";
 GRANT USAGE ON SCHEMA "public" TO "rol_consulta";
 
 -- Permisos de solo lectura sobre las vistas
@@ -111,8 +111,8 @@ GRANT SELECT ON "HistoricoMembresia" TO "rol_consulta";
 -- Pueden INSERT, UPDATE, DELETE en tablas de su grupo
 -- =====================================================================
 
-CREATE ROLE "rol_operacion" NOLOGIN;
-GRANT CONNECT ON DATABASE "mi_base" TO "rol_operacion";
+DO $do$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rol_operacion') THEN CREATE ROLE "rol_operacion" NOLOGIN; END IF; END $do$;
+GRANT CONNECT ON DATABASE "coworking" TO "rol_operacion";
 GRANT USAGE ON SCHEMA "public" TO "rol_operacion";
 
 -- Permisos de operación en tablas principales
