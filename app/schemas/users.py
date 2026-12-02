@@ -6,6 +6,13 @@ from pydantic import BaseModel, EmailStr, Field
 from app.schemas.auth import User, MembershipSummary
 
 
+class UserDetailResponse(BaseModel):
+    user: User
+    memberships: list[dict] = []
+    accesses: list[dict] = []
+    loans: list[dict] = []
+
+
 class UpdateProfileRequest(BaseModel):
     firstName: str | None = None
     lastName: str | None = None

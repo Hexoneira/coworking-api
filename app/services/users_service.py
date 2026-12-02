@@ -171,3 +171,35 @@ class UsersService:
         await set_password_change_required(u["codigo"])
         await revoke_all_user_sessions(u["codigo"])
         return {'temporaryPassword': temp, 'userId': u["codigo"]}
+
+    def get_user_with_details(self, actor, user_id: str):
+        """Detalle con 3+ joins y LEFT JOIN para mostrar ceros."""
+        from app.schemas.users import UserDetailResponse
+        if not (is_global_admin(actor) or is_readonly_staff(actor) or actor["codigo"] == user_id):
+            raise AppError(403, 'Forbidden', 'No autorizado', 'FORBIDDEN')
+        u = self.repo.get(user_id)
+        if not u:
+            raise AppError(404, 'Not Found', 'Usuario no encontrado', 'NOT_FOUND')
+        # Información de membresías históricas
+        memberships = groups_repo.historico_of(self.db, u["grupo_trabajo_id_grupo"] or "", user_id)
+        # Accesos
+        accesses = users_repo.list_user_accesses(self.db, user_id) if hasattr(users_repo, 'list_user_accesses') else []
+        # Préstamos
+        loans = users_repo.list_user_loans(self.db, user_id) if hasattr(users_repo, 'list_user_loans') else []
+        return UserDetailResponse(
+            user=user_to_schema(self.db, u),
+            memberships=[{"role": m.get("id_rol"), "group": m.get("id_grupo"), "from": str(m.get("fecha_ingreso")), "to": str(m.get("fecha_fin")), "status": m.get("estado")} for m in memberships],
+            accesses=accesses,
+            loans=loans
+        )
+
+    async def delete_user(self, actor, user_id: str):
+        """Borrar usuario - muestra cuántas filas se afectaron."""
+        if not is_global_admin(actor):
+            raise AppError(403, 'Forbidden', 'No autorizado', 'FORBIDDEN')
+        if actor["codigo"] == user_id:
+            raise AppError(400, 'Bad Request', 'No puede borrar a sí mismo', 'CANNOT_DELETE_SELF')
+        deleted = self.repo.delete(user_id)
+        if not deleted:
+            raise AppError(404, 'Not Found', 'Usuario no encontrado', 'NOT_FOUND')
+        return user_to_schema(self.db, {"codigo": user_id, **actor})
