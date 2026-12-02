@@ -85,7 +85,10 @@ async def get_user(userId: str, db = Depends(get_db), user=Depends(get_current_u
     return UsersService(db).get_user(user, userId)
 
 
-@router.patch('/users/{userId}', response_model=UserResponse)
+@router.get('/users/{userId}/details', response_model=UserResponse)
+async def get_user_detail(userId: str, db = Depends(get_db), user=Depends(get_current_user)):
+    """Detalle de usuario con joins de 3+ tablas y LEFT JOIN para mostrar ceros."""
+    return UsersService(db).get_user_with_details(user, userId)
 async def patch_user(userId: str, payload: UpdateUserRequest, db = Depends(get_db), user=Depends(get_current_user), _=Depends(require_csrf)):
     return await UsersService(db).patch_user(user, userId, payload)
 
@@ -105,3 +108,15 @@ async def password_reset_user(userId: str, response: Response, db = Depends(get_
     await UsersService(db).password_reset(user, userId)
     response.status_code = 204
     return response
+
+
+@router.get('/users/{userId}', response_model=UserResponse)
+async def get_user_detail(userId: str, db = Depends(get_db), user=Depends(get_current_user)):
+    """Detalle de usuario con joins de 3+ tablas y LEFT JOIN para mostrar ceros."""
+    return UsersService(db).get_user_with_details(user, userId)
+
+
+@router.delete('/users/{userId}', response_model=UserResponse)
+async def delete_user(userId: str, db = Depends(get_db), user=Depends(get_current_user), _=Depends(require_csrf)):
+    """Borrar usuario - muestra cuántas filas se afectaron."""
+    return await UsersService(db).delete_user(user, userId)

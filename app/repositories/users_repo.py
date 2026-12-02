@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import psycopg
 
-from app.db.connection import fetch_all, fetch_one, fetch_scalar
+from app.db.connection import execute, fetch_all, fetch_one, fetch_scalar
 
 SQL_GET_USER = 'SELECT * FROM "Usuario" WHERE codigo = %(id)s'
 SQL_USER_BY_EMAIL = 'SELECT * FROM "Usuario" WHERE lower(correo) = lower(%(email)s)'
@@ -55,6 +55,39 @@ def update_user(conn: psycopg.Connection, row: dict) -> dict:
     return fetch_one(conn, SQL_UPDATE_USER, row)
 
 
+SQL_LIST_INACTIVE_USERS = """
+    SELECT codigo, nombres, apellidos, correo, fecha_creacion
+    FROM "Usuario"
+    WHERE estado_activo = FALSE
+    ORDER BY fecha_creacion DESC
+"""
+SQL_USERS_WITHOUT_GROUP = """
+    SELECT codigo, nombres, apellidos, correo
+    FROM "Usuario"
+    WHERE grupo_trabajo_id_grupo IS NULL
+    ORDER BY codigo
+"""
+SQL_GROUPS_WITHOUT_MEMBERS = """
+    SELECT id_grupo, nombre, fecha_creacion
+    FROM "GrupoTrabajo"
+    WHERE estado_activo = TRUE
+    AND id_grupo NOT IN (SELECT DISTINCT id_grupo FROM Membresia_Grupo WHERE estado = 'activo')
+    ORDER BY nombre
+"""
+
+
+def list_inactive_users(conn: psycopg.Connection) -> list[dict]:
+    return fetch_all(conn, SQL_LIST_INACTIVE_USERS)
+
+
+def users_without_group(conn: psycopg.Connection) -> list[dict]:
+    return fetch_all(conn, SQL_USERS_WITHOUT_GROUP)
+
+
+def groups_without_members(conn: psycopg.Connection) -> list[dict]:
+    return fetch_all(conn, SQL_GROUPS_WITHOUT_MEMBERS)
+
+
 class UsersRepository:
     def __init__(self, conn: psycopg.Connection):
         self.conn = conn
@@ -73,3 +106,16 @@ class UsersRepository:
 
     def update(self, row: dict) -> dict:
         return update_user(self.conn, row)
+
+    def delete(self, user_id: str) -> bool:
+        return delete_user(self.conn, user_id)
+
+    def count(self) -> int:
+        return int(fetch_scalar(self.conn, "SELECT COUNT(*) FROM \"Usuario\"") or 0)
+
+
+SQL_DELETE_USER = "DELETE FROM \"Usuario\" WHERE codigo = %(id)s"
+
+
+def delete_user(conn: psycopg.Connection, user_id: str) -> bool:
+    return execute(conn, SQL_DELETE_USER, {"id": user_id}) > 0
