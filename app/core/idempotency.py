@@ -5,6 +5,7 @@ import json
 from typing import Any
 
 from fastapi import Request, Response
+from fastapi.responses import JSONResponse
 
 from app.core.problem import AppError
 from app.core.redis import dumps, get_redis, loads
@@ -51,3 +52,7 @@ async def store_idempotent_response(request: Request, status_code: int, payload:
         return
     r = get_redis()
     await r.set(scope, dumps({"status": "done", "body_hash": bh, "status_code": status_code, "payload": payload}), ex=IDEMPOTENCY_TTL)
+
+
+def idempotent_replay(payload: Any, status_code: int = 200) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content=payload, headers={"Idempotent-Replay": "true"})

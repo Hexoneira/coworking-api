@@ -151,15 +151,17 @@ INSERT INTO "DireccionComplementaria" ("id_complemento","id_direccion","orden","
 -- =====================================================================
 
 -- 8 filas en Usuario
+-- Contraseña por defecto para desarrollo: "password123" (bcrypt cost 12)
+-- Hashes únicos generados con passlib
 INSERT INTO "Usuario" ("codigo","contrasena","nombres","apellidos","correo","totp_secret","estado_activo","id_rol","grupo_trabajo_id_grupo") VALUES
-('U001','hash_maria_2025','María','Gómez','maria.gomez@coworking.com','JBSWY3DPEHPK3PXP',true,'R02','G-AZUL'),
-('U002','hash_carlos_2025','Carlos','Pérez','carlos.perez@coworking.com','KRSXG5DSN5QXG5DS',true,'R01','G-AZUL'),
-('U003','hash_ana_2025','Ana','Rodríguez','ana.rodriguez@coworking.com','MFRGGZDFMZTWQ2LK',true,'R03','G-ROJO'),
-('U004','hash_pedro_2025','Pedro','López','pedro.lopez@coworking.com','PEDROSECRET123',true,'R04','G-VERDE'),
-('U005','hash_lucia_2025','Lucía','Vargas','lucia.vargas@coworking.com','LUCIASECRET123',true,'R05','G-AMARILLO'),
-('U006','hash_jorge_2025','Jorge','Méndez','jorge.mendez@coworking.com','JORGESECRET123',true,'R02','G-NARANJA'),
-('U007','hash_sara_2025','Sara','Ortiz','sara.ortiz@coworking.com','SARASECRET123',false,'R03','G-NARANJA'),
-('U008','hash_leo_2025','Leo','Herrera','leo.herrera@coworking.com','LEOSECRET123',true,'R01','G-AZUL');
+('U001','$2b$12$H.pXQvXdeQKSkMMU9WxZCOoB9OC.VHZAtuxRlB2LqhNf9S21k3H82','María','Gómez','maria.gomez@coworking.com','JBSWY3DPEHPK3PXP',true,'R02','G-AZUL'),
+('U002','$2b$12$r/WJRiPQOOKBEAdfhDr.guo/sRMZ50l/5.QNx1DGyb7v.SH1vMGTO','Carlos','Pérez','carlos.perez@coworking.com','KRSXG5DSN5QXG5DS',true,'R01','G-AZUL'),
+('U003','$2b$12$MphVSxHYSyqlCp5Nz0kqXOgWAlAiiB89GKY6b9L6zc0AXyyc0KUwS','Ana','Rodríguez','ana.rodriguez@coworking.com','MFRGGZDFMZTWQ2LK',true,'R03','G-ROJO'),
+('U004','$2b$12$nqbNqBuFoynL7w8rhGnlcuzN8pUICfBhY1tN7l.DGZutThQxRwpe6','Pedro','López','pedro.lopez@coworking.com','PEDROSECRET123',true,'R04','G-VERDE'),
+('U005','$2b$12$3W7NKEsXEtZ3KbTQpiUWmuaUCrhxNmBSIGBQMJNeIW0CxSOov2jYS','Lucía','Vargas','lucia.vargas@coworking.com','LUCIASECRET123',true,'R05','G-AMARILLO'),
+('U006','$2b$12$N4GWKVu1F5aGLffKH/eVtOJjNtkSgWerT9h/BaiI99R3dIYE7uezy','Jorge','Méndez','jorge.mendez@coworking.com','JORGESECRET123',true,'R02','G-NARANJA'),
+('U007','$2b$12$TW7meLo2/6gcHOK9940OkeMokqCVh4mT3CtayIxUWdK6HYRV73kMu','Sara','Ortiz','sara.ortiz@coworking.com','SARASECRET123',false,'R03','G-NARANJA'),
+('U008','$2b$12$ldppzI0JdLODBjVLQNRwDuh9E5ies8i3w3.tQOWjGVD1.CPLjTMz6','Leo','Herrera','leo.herrera@coworking.com','LEOSECRET123',true,'R01','G-AZUL');
 
 -- =====================================================================
 -- EXTERNOS (INVITADOS)
@@ -335,3 +337,15 @@ INSERT INTO "HistoricoMembresia" ("id_historico","codigo_usuario","id_grupo","id
 ('HM003','U003','G-ROJO','R03','2025-02-01 08:00:00',NULL,'activo'),
 ('HM004','U004','G-VERDE','R04','2025-02-01 08:00:00',NULL,'activo'),
 ('HM005','U005','G-AMARILLO','R05','2025-02-01 08:00:00',NULL,'activo');
+
+-- =====================================================================
+-- CATÁLOGOS V1 (idempotentes)
+-- =====================================================================
+
+INSERT INTO "EstadoMulta" ("id_estado", "codigo", "descripcion")
+SELECT 'EM06', 'ABIERTA', 'Abierta'
+WHERE NOT EXISTS (SELECT 1 FROM "EstadoMulta" WHERE "id_estado" = 'EM06');
+
+INSERT INTO "Rol" ("id_rol", "nombre", "descripcion")
+SELECT 'R06', 'Recepción', 'Accesos, pases y ocupación'
+WHERE NOT EXISTS (SELECT 1 FROM "Rol" WHERE "id_rol" = 'R06');

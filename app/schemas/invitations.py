@@ -24,7 +24,7 @@ class CreateInvitationRequest(BaseModel):
     guest: Guest
     spaceId: str
     purpose: str = Field(min_length=1)
-    validUntil: datetime
+    validForMinutes: int = Field(ge=15, le=120)
 
 class CancelInvitationRequest(BaseModel):
     reason: str | None = None

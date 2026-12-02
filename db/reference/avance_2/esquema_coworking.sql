@@ -10,11 +10,11 @@
 
 DROP TABLE IF EXISTS "Rol_Operaciones";
 DROP TABLE IF EXISTS "Membresia_Grupo";
+DROP TABLE IF EXISTS "Incidente";
 DROP TABLE IF EXISTS "Prestamo";
 DROP TABLE IF EXISTS "ReservaEspacio";
 DROP TABLE IF EXISTS "Visita";
 DROP TABLE IF EXISTS "AccesoMiembro";
-DROP TABLE IF EXISTS "Incidente";
 DROP TABLE IF EXISTS "EstadoEspacio";
 DROP TABLE IF EXISTS "DireccionComplementaria";
 DROP TABLE IF EXISTS "TipoComplementoLinea2";
@@ -384,3 +384,48 @@ ALTER TABLE "HistorialEstadoObjeto" ADD FOREIGN KEY ("id_usuario_reporta") REFER
 ALTER TABLE "AccesoMiembro" ADD FOREIGN KEY ("codigo_usuario") REFERENCES "Usuario" ("codigo") DEFERRABLE INITIALLY IMMEDIATE;
 
 -- =====================================================================
+
+-- =====================================================================
+-- SOPORTE V1 (aplicación web): auditoría y metadatos. Idempotente, sin drops.
+-- =====================================================================
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id VARCHAR PRIMARY KEY,
+    request_id VARCHAR,
+    actor_user_id VARCHAR,
+    action VARCHAR NOT NULL,
+    resource_type VARCHAR NOT NULL,
+    resource_id VARCHAR,
+    status_code INTEGER,
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS user_security_state (
+    user_id VARCHAR PRIMARY KEY,
+    password_change_required BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS reservation_reason (
+    reservation_id VARCHAR PRIMARY KEY,
+    reason TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS invitation_meta (
+    invitation_id VARCHAR PRIMARY KEY,
+    purpose TEXT,
+    valid_until TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+-- Columnas de compatibilidad v1 sobre tablas del Avance 2 (idempotente)
+ALTER TABLE "Prestamo" ADD COLUMN IF NOT EXISTS "motivo" TEXT;
+ALTER TABLE "Visita" ADD COLUMN IF NOT EXISTS "codigo_acceso" VARCHAR;
+ALTER TABLE "Visita" ADD COLUMN IF NOT EXISTS "qr_payload" TEXT;
+ALTER TABLE "Visita" ADD COLUMN IF NOT EXISTS "fecha_caducidad" TIMESTAMP;
+ALTER TABLE "Visita" ADD COLUMN IF NOT EXISTS "motivo" TEXT;
+ALTER TABLE "Incidente" ADD COLUMN IF NOT EXISTS "punto_cantidad" INTEGER;
+ALTER TABLE "Incidente" ADD COLUMN IF NOT EXISTS "objeto_tipo" VARCHAR;
+ALTER TABLE "Incidente" ADD COLUMN IF NOT EXISTS "objeto_id" VARCHAR;

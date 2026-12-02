@@ -1,20 +1,28 @@
 from __future__ import annotations
+
 from datetime import datetime, timezone
 from uuid import uuid4
-from sqlalchemy import select, func
-from sqlalchemy.orm import Session
+
 from app.core.auth import global_role
 from app.core.problem import AppError
 from app.core.rbac import is_global_admin, is_readonly_staff
-from app.models.tables import GrupoTrabajo, MembresiaGrupo, HistoricoMembresia, Usuario
-from app.schemas.groups import CreateGroupRequest, Group, GroupAdministrator, Membership, MembershipHistorySegment, UpdateGroupRequest, CreateMembershipRequest, UpdateMembershipRequest
+from app.repositories import groups_repo, users_repo
+from app.schemas.groups import (
+    CreateGroupRequest,
+    CreateMembershipRequest,
+    Group,
+    GroupAdministrator,
+    Membership,
+    MembershipHistorySegment,
+    UpdateGroupRequest,
+    UpdateMembershipRequest,
+)
 
-ROLE_TO_ID = {"GLOBAL_ADMIN":"R01","MEMBER":"R02","AUDITOR":"R03","GROUP_ADMIN":"R04","SUPERVISOR":"R05","RECEPTIONIST":"R06"}
-ID_TO_ROLE = {v:k for k,v in ROLE_TO_ID.items()}
+ROLE_TO_ID = {"GLOBAL_ADMIN": "R01", "MEMBER": "R02", "AUDITOR": "R03", "GROUP_ADMIN": "R04", "SUPERVISOR": "R05", "RECEPTIONIST": "R06"}
 
 
-def group_to_schema(g: GrupoTrabajo, admin_count: int = 0) -> Group:
-    return Group(id=g.id_grupo, name=g.nombre, description=g.descripcion, active=bool(g.estado_activo), adminCount=admin_count, createdAt=g.fecha_creacion)
+def group_to_schema(g: dict, admin_count: int = 0) -> Group:
+    return Group(id=g["id_grupo"], name=g["nombre"], description=g["descripcion"], active=bool(g["estado_activo"]), adminCount=admin_count, createdAt=g["fecha_creacion"])
 
 
 def _now():
@@ -22,193 +30,255 @@ def _now():
 
 
 def _period_now():
-    now=datetime.now()
-    q=(now.month-1)//3+1
+    now = datetime.now()
+    q = (now.month - 1) // 3 + 1
     return f"{now.year}-{q}"
 
 
-def _membership_group_role(user: Usuario, membership: MembresiaGrupo | None) -> str:
+def _map_membership_status(raw: str | None) -> str:
+    if not raw:
+        return 'ENDED'
+    val = raw.lower()
+    if val == 'activo':
+        return 'ACTIVE'
+    if val in ('inactivo', 'suspendido'):
+        return 'SUSPENDED'
+    return 'ENDED'
+
+
+def _current_group_role(user: dict | None, membership: dict | None) -> str:
+    if not user:
+        return 'MEMBER'
     gr = global_role(user)
     if gr == 'GLOBAL_ADMIN':
         return 'GROUP_ADMIN'
-    if gr == 'GROUP_ADMIN' and membership and (membership.estado or '').lower()=='activo':
+    if gr == 'GROUP_ADMIN' and membership and (membership.get("estado") or '').lower() == 'activo':
         return 'GROUP_ADMIN'
     return 'MEMBER'
 
 
 class GroupsService:
-    def __init__(self, db: Session):
+    def __init__(self, db):
         self.db = db
 
-    def _admin_count(self, group_id: str) -> int:
-        rows = self.db.execute(select(MembresiaGrupo, Usuario).join(Usuario, Usuario.codigo==MembresiaGrupo.codigo_usuario).where(MembresiaGrupo.id_codgrupo==group_id, MembresiaGrupo.estado=='activo')).all()
-        count=0
-        for m,u in rows:
-            if global_role(u)=='GROUP_ADMIN' or global_role(u)=='GLOBAL_ADMIN':
-                # count actual group admins; global admin can be initial admin but spec says group administrators
-                pass
-            if global_role(u)=='GROUP_ADMIN':
-                count+=1
-        return count
+    def list_groups(self, actor, include_inactive=False):
+        include = include_inactive or is_global_admin(actor) or is_readonly_staff(actor)
+        groups = groups_repo.list_groups(self.db, include_inactive=include)
+        return [group_to_schema(g, groups_repo.admin_count(self.db, g["id_grupo"])) for g in groups]
 
-    def list_groups(self, actor: Usuario, include_inactive=False):
-        stmt=select(GrupoTrabajo)
-        if not (is_global_admin(actor) or is_readonly_staff(actor) or include_inactive is False):
-            pass
-        if not (is_global_admin(actor) or is_readonly_staff(actor)):
-            stmt=stmt.where(GrupoTrabajo.estado_activo==True)
-        groups=self.db.execute(stmt.order_by(GrupoTrabajo.id_grupo)).scalars().all()
-        return [group_to_schema(g,self._admin_count(g.id_grupo)) for g in groups]
-
-    def create_group(self, actor: Usuario, payload: CreateGroupRequest):
-        if not is_global_admin(actor): raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
-        if self.db.get(GrupoTrabajo, payload.name) or self.db.execute(select(GrupoTrabajo).where(GrupoTrabajo.nombre==payload.name)).scalar_one_or_none():
-            pass
+    def create_group(self, actor, payload: CreateGroupRequest):
+        if not is_global_admin(actor):
+            raise AppError(403, 'Forbidden', 'No autorizado', 'FORBIDDEN')
         gid = f"G-{uuid4().hex[:8].upper()}"
-        g = GrupoTrabajo(id_grupo=gid, nombre=payload.name, descripcion=payload.description, fecha_creacion=_now(), estado_activo=True)
-        self.db.add(g)
-        admin = self.db.get(Usuario, payload.initialAdminUserId)
-        if not admin: raise AppError(404,'Not Found','Usuario no encontrado','NOT_FOUND')
-        # set membership and role
-        admin.grupo_trabajo_id_grupo = gid
+        admin = users_repo.get_user(self.db, payload.initialAdminUserId)
+        if not admin:
+            raise AppError(404, 'Not Found', 'Usuario no encontrado', 'NOT_FOUND')
+        group = groups_repo.insert_group(self.db, {
+            "id_grupo": gid,
+            "nombre": payload.name,
+            "descripcion": payload.description,
+            "fecha_creacion": _now(),
+            "estado_activo": True,
+        })
+        admin["grupo_trabajo_id_grupo"] = gid
         if global_role(admin) not in {'GLOBAL_ADMIN'}:
-            admin.id_rol = 'R04'
-        self.db.add(admin)
-        m = self.db.get(MembresiaGrupo, {'id_codgrupo': gid, 'codigo_usuario': admin.codigo})
-        if not m:
-            self.db.add(MembresiaGrupo(id_codgrupo=gid, codigo_usuario=admin.codigo, estado='activo', periodo=_period_now()))
-        else:
-            m.estado='activo'; self.db.add(m)
-        self.db.add(HistoricoMembresia(id_historico=f"HM-{uuid4().hex[:12]}", codigo_usuario=admin.codigo, id_grupo=gid, id_rol=admin.id_rol, fecha_ingreso=_now(), fecha_fin=None, estado='activo'))
-        self.db.flush()
-        return group_to_schema(g, 1 if global_role(admin)=='GROUP_ADMIN' else 0)
+            admin["id_rol"] = 'R04'
+        users_repo.update_user(self.db, admin)
+        groups_repo.upsert_membership(self.db, {
+            "id_codgrupo": gid,
+            "codigo_usuario": admin["codigo"],
+            "estado": 'activo',
+            "periodo": _period_now(),
+        })
+        groups_repo.insert_historico(self.db, {
+            "id_historico": f"HM-{uuid4().hex[:12]}",
+            "codigo_usuario": admin["codigo"],
+            "id_grupo": gid,
+            "id_rol": admin["id_rol"],
+            "fecha_ingreso": _now(),
+            "fecha_fin": None,
+            "estado": 'activo',
+        })
+        return group_to_schema(group, 1 if global_role(admin) == 'GROUP_ADMIN' else 0)
 
     def get_group(self, group_id: str):
-        g=self.db.get(GrupoTrabajo, group_id)
-        if not g: raise AppError(404,'Not Found','Grupo no encontrado','NOT_FOUND')
-        return group_to_schema(g,self._admin_count(group_id))
+        g = groups_repo.get_group(self.db, group_id)
+        if not g:
+            raise AppError(404, 'Not Found', 'Grupo no encontrado', 'NOT_FOUND')
+        return group_to_schema(g, groups_repo.admin_count(self.db, group_id))
 
-    def patch_group(self, actor: Usuario, group_id: str, payload: UpdateGroupRequest):
-        if not is_global_admin(actor): raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
-        g=self.db.get(GrupoTrabajo, group_id)
-        if not g: raise AppError(404,'Not Found','Grupo no encontrado','NOT_FOUND')
-        if payload.name is not None: g.nombre=payload.name
-        if payload.description is not None: g.descripcion=payload.description
-        if payload.active is not None: g.estado_activo=payload.active
-        self.db.add(g); self.db.flush()
-        return group_to_schema(g,self._admin_count(group_id))
+    def patch_group(self, actor, group_id: str, payload: UpdateGroupRequest):
+        if not is_global_admin(actor):
+            raise AppError(403, 'Forbidden', 'No autorizado', 'FORBIDDEN')
+        g = groups_repo.get_group(self.db, group_id)
+        if not g:
+            raise AppError(404, 'Not Found', 'Grupo no encontrado', 'NOT_FOUND')
+        if payload.name is not None:
+            g["nombre"] = payload.name
+        if payload.description is not None:
+            g["descripcion"] = payload.description
+        if payload.active is not None:
+            g["estado_activo"] = payload.active
+        row = groups_repo.update_group(self.db, g)
+        return group_to_schema(row, groups_repo.admin_count(self.db, group_id))
 
-    def list_administrators(self, actor: Usuario, group_id: str, at: datetime | None = None):
-        g=self.db.get(GrupoTrabajo, group_id)
-        if not g: raise AppError(404,'Not Found','Grupo no encontrado','NOT_FOUND')
+    def list_administrators(self, actor, group_id: str, at: datetime | None = None):
+        g = groups_repo.get_group(self.db, group_id)
+        if not g:
+            raise AppError(404, 'Not Found', 'Grupo no encontrado', 'NOT_FOUND')
         if not (is_global_admin(actor) or is_readonly_staff(actor) or self._is_group_member(actor, group_id)):
-            raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
+            raise AppError(403, 'Forbidden', 'No autorizado', 'FORBIDDEN')
         if at is None:
-            rows=self.db.execute(select(MembresiaGrupo, Usuario).join(Usuario, Usuario.codigo==MembresiaGrupo.codigo_usuario).where(MembresiaGrupo.id_codgrupo==group_id, MembresiaGrupo.estado=='activo')).all()
-            admins=[]
-            for m,u in rows:
-                if global_role(u)=='GROUP_ADMIN':
-                    admins.append(GroupAdministrator(userId=u.codigo, userName=f"{u.nombres} {u.apellidos}", groupRole='GROUP_ADMIN', since=None))
+            rows = groups_repo.active_memberships_with_users(self.db, group_id)
+            admins = []
+            for m in rows:
+                u = {"id_rol": m["id_rol"], "codigo": m["codigo"], "nombres": m["nombres"], "apellidos": m["apellidos"]}
+                if global_role(u) in ('GROUP_ADMIN', 'GLOBAL_ADMIN'):
+                    admins.append(GroupAdministrator(userId=m["codigo"], userName=f"{m['nombres']} {m['apellidos']}", groupRole='GROUP_ADMIN', since=None))
             return admins
-        # historical at
-        rows=self.db.execute(select(HistoricoMembresia).where(HistoricoMembresia.id_grupo==group_id)).scalars().all()
-        admins=[]
+        at_cmp = at.replace(tzinfo=None) if at.tzinfo is not None else at
+        rows = groups_repo.historico_all_of_group(self.db, group_id)
+        admins = []
         for h in rows:
-            start=h.fecha_ingreso; end=h.fecha_fin
-            if start<=at and (end is None or end>at) and h.id_rol=='R04' and h.estado=='activo':
-                u=self.db.get(Usuario,h.codigo_usuario)
+            start = h["fecha_ingreso"]
+            if start.tzinfo is not None:
+                start = start.replace(tzinfo=None)
+            end = h["fecha_fin"]
+            if end is not None and end.tzinfo is not None:
+                end = end.replace(tzinfo=None)
+            if start <= at_cmp and (end is None or end > at_cmp) and h["id_rol"] == 'R04' and h["estado"] == 'activo':
+                u = users_repo.get_user(self.db, h["codigo_usuario"])
                 if u:
-                    admins.append(GroupAdministrator(userId=u.codigo, userName=f"{u.nombres} {u.apellidos}", groupRole='GROUP_ADMIN', since=start))
+                    admins.append(GroupAdministrator(userId=u["codigo"], userName=f"{u['nombres']} {u['apellidos']}", groupRole='GROUP_ADMIN', since=start))
         return admins
 
-    def _is_group_member(self, user: Usuario, group_id: str):
-        m=self.db.get(MembresiaGrupo, {'id_codgrupo':group_id,'codigo_usuario':user.codigo})
-        return bool(m and (m.estado or '').lower()=='activo')
+    def _is_group_member(self, user, group_id: str):
+        m = groups_repo.get_membership(self.db, group_id, user["codigo"])
+        return bool(m and (m["estado"] or '').lower() == 'activo')
 
-    def list_memberships(self, actor: Usuario, group_id: str, status: str | None = None):
+    def _is_group_admin_for(self, actor, group_id: str):
+        return global_role(actor) == 'GROUP_ADMIN' and self._is_group_member(actor, group_id)
+
+    def list_memberships(self, actor, group_id: str, status: str | None = None):
         if not (is_global_admin(actor) or is_readonly_staff(actor) or self._is_group_admin_for(actor, group_id)):
-            raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
-        stmt=select(MembresiaGrupo, Usuario).join(Usuario, Usuario.codigo==MembresiaGrupo.codigo_usuario).where(MembresiaGrupo.id_codgrupo==group_id)
-        if status:
-            stmt=stmt.where(MembresiaGrupo.estado==status.lower())
-        rows=self.db.execute(stmt).all()
-        out=[]
-        for m,u in rows:
-            out.append(Membership(userId=u.codigo, groupId=group_id, groupRole=_membership_group_role(u,m), status='ACTIVE' if m.estado=='activo' else 'INACTIVE', period=m.periodo, fechaIngreso=None, fechaFin=None))
+            raise AppError(403, 'Forbidden', 'No autorizado', 'FORBIDDEN')
+        rows = groups_repo.list_memberships(self.db, group_id, status=status)
+        out = []
+        for m in rows:
+            u = {"id_rol": m["u_id_rol"]}
+            hist = groups_repo.first_historico(self.db, group_id, m["u_codigo"])
+            out.append(Membership(
+                userId=m["u_codigo"], groupId=group_id,
+                groupRole=_current_group_role(u, m),
+                status=_map_membership_status(m["estado"]),
+                period=m["periodo"],
+                fechaIngreso=hist["fecha_ingreso"] if hist else None,
+                fechaFin=hist["fecha_fin"] if hist else None,
+            ))
         return out
 
-    def _is_group_admin_for(self, actor: Usuario, group_id: str):
-        return global_role(actor)=='GROUP_ADMIN' and self._is_group_member(actor, group_id)
-
-    def create_membership(self, actor: Usuario, group_id: str, payload: CreateMembershipRequest):
+    def create_membership(self, actor, group_id: str, payload: CreateMembershipRequest):
         if not (is_global_admin(actor) or self._is_group_admin_for(actor, group_id)):
-            raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
-        g=self.db.get(GrupoTrabajo, group_id)
-        if not g or not g.estado_activo: raise AppError(404,'Not Found','Grupo no encontrado','NOT_FOUND')
-        u=self.db.get(Usuario, payload.userId)
-        if not u: raise AppError(404,'Not Found','Usuario no encontrado','NOT_FOUND')
-        # max one active membership rule (version decision)
-        active = self.db.execute(select(MembresiaGrupo).where(MembresiaGrupo.codigo_usuario==u.codigo, MembresiaGrupo.estado=='activo')).scalars().all()
-        if any(m.id_codgrupo != group_id for m in active):
-            raise AppError(409,'Conflict','Usuario ya tiene membresía activa','CONFLICT')
+            raise AppError(403, 'Forbidden', 'No autorizado', 'FORBIDDEN')
+        g = groups_repo.get_group(self.db, group_id)
+        if not g or not g["estado_activo"]:
+            raise AppError(404, 'Not Found', 'Grupo no encontrado', 'NOT_FOUND')
+        u = users_repo.get_user(self.db, payload.userId)
+        if not u:
+            raise AppError(404, 'Not Found', 'Usuario no encontrado', 'NOT_FOUND')
+        active = groups_repo.active_memberships_of_user(self.db, u["codigo"])
+        if any(m["id_codgrupo"] != group_id for m in active):
+            raise AppError(409, 'Conflict', 'Usuario ya tiene membresía activa', 'CONFLICT')
         if payload.groupRole == 'GROUP_ADMIN':
-            admins=[x for x in self.list_memberships(actor, group_id) if x.groupRole=='GROUP_ADMIN' and x.status=='ACTIVE']
-            # admins list uses current role; simpler count
-            admin_count=self._admin_count(group_id)
-            if admin_count >= 2:
-                raise AppError(409,'Conflict','Grupo ya tiene dos administradores','CONFLICT')
-            if global_role(u) != 'GLOBAL_ADMIN': u.id_rol='R04'
+            if groups_repo.admin_count(self.db, group_id) >= 2:
+                raise AppError(409, 'Conflict', 'Grupo ya tiene dos administradores', 'CONFLICT')
+            if global_role(u) != 'GLOBAL_ADMIN':
+                u["id_rol"] = 'R04'
         else:
-            if global_role(u) != 'GLOBAL_ADMIN': u.id_rol='R02'
-        u.grupo_trabajo_id_grupo=group_id
-        self.db.add(u)
-        m=self.db.get(MembresiaGrupo, {'id_codgrupo':group_id,'codigo_usuario':u.codigo})
+            if global_role(u) != 'GLOBAL_ADMIN':
+                u["id_rol"] = 'R02'
+        u["grupo_trabajo_id_grupo"] = group_id
+        users_repo.update_user(self.db, u)
+        m = groups_repo.upsert_membership(self.db, {
+            "id_codgrupo": group_id,
+            "codigo_usuario": u["codigo"],
+            "estado": 'activo',
+            "periodo": payload.period,
+        })
+        groups_repo.insert_historico(self.db, {
+            "id_historico": f"HM-{uuid4().hex[:12]}",
+            "codigo_usuario": u["codigo"],
+            "id_grupo": group_id,
+            "id_rol": u["id_rol"],
+            "fecha_ingreso": _now(),
+            "fecha_fin": None,
+            "estado": 'activo',
+        })
+        return Membership(userId=u["codigo"], groupId=group_id, groupRole=_current_group_role(u, m), status='ACTIVE', period=m["periodo"], fechaIngreso=_now(), fechaFin=None)
+
+    def get_membership(self, actor, group_id: str, user_id: str):
+        if not (actor["codigo"] == user_id or is_global_admin(actor) or is_readonly_staff(actor) or self._is_group_admin_for(actor, group_id)):
+            raise AppError(403, 'Forbidden', 'No autorizado', 'FORBIDDEN')
+        m = groups_repo.get_membership(self.db, group_id, user_id)
         if not m:
-            m=MembresiaGrupo(id_codgrupo=group_id,codigo_usuario=u.codigo,estado='activo',periodo=payload.period)
-            self.db.add(m)
-        else:
-            m.estado='activo'; m.periodo=payload.period; self.db.add(m)
-        self.db.add(HistoricoMembresia(id_historico=f"HM-{uuid4().hex[:12]}", codigo_usuario=u.codigo, id_grupo=group_id, id_rol=u.id_rol, fecha_ingreso=_now(), fecha_fin=None, estado='activo'))
-        self.db.flush()
-        return Membership(userId=u.codigo, groupId=group_id, groupRole='GROUP_ADMIN' if global_role(u)=='GROUP_ADMIN' else 'MEMBER', status='ACTIVE', period=m.periodo, fechaIngreso=_now(), fechaFin=None)
+            raise AppError(404, 'Not Found', 'Membresía no encontrada', 'NOT_FOUND')
+        u = users_repo.get_user(self.db, user_id)
+        hist = groups_repo.first_historico(self.db, group_id, user_id)
+        return Membership(
+            userId=user_id, groupId=group_id,
+            groupRole=_current_group_role(u, m) if u else 'MEMBER',
+            status=_map_membership_status(m["estado"]),
+            period=m["periodo"],
+            fechaIngreso=hist["fecha_ingreso"] if hist else None,
+            fechaFin=hist["fecha_fin"] if hist else None,
+        )
 
-    def get_membership(self, actor: Usuario, group_id: str, user_id: str):
-        if not (actor.codigo==user_id or is_global_admin(actor) or is_readonly_staff(actor) or self._is_group_admin_for(actor, group_id)):
-            raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
-        m=self.db.get(MembresiaGrupo, {'id_codgrupo':group_id,'codigo_usuario':user_id})
-        if not m: raise AppError(404,'Not Found','Membresía no encontrada','NOT_FOUND')
-        u=self.db.get(Usuario, user_id)
-        return Membership(userId=user_id, groupId=group_id, groupRole=_membership_group_role(u,m) if u else 'MEMBER', status='ACTIVE' if m.estado=='activo' else 'INACTIVE', period=m.periodo, fechaIngreso=None, fechaFin=None)
-
-    def patch_membership(self, actor: Usuario, group_id: str, user_id: str, payload: UpdateMembershipRequest):
+    def patch_membership(self, actor, group_id: str, user_id: str, payload: UpdateMembershipRequest):
         if not (is_global_admin(actor) or self._is_group_admin_for(actor, group_id)):
-            raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
-        m=self.db.get(MembresiaGrupo, {'id_codgrupo':group_id,'codigo_usuario':user_id})
-        u=self.db.get(Usuario, user_id)
-        if not m or not u: raise AppError(404,'Not Found','Membresía no encontrada','NOT_FOUND')
-        # last admin protection
-        if global_role(u)=='GROUP_ADMIN' and (payload.status in {'SUSPENDED','ENDED','INACTIVE'} or payload.groupRole=='MEMBER'):
-            if self._admin_count(group_id) <= 1:
-                raise AppError(409,'Conflict','No se puede retirar al último administrador','CONFLICT')
+            raise AppError(403, 'Forbidden', 'No autorizado', 'FORBIDDEN')
+        m = groups_repo.get_membership(self.db, group_id, user_id)
+        u = users_repo.get_user(self.db, user_id)
+        if not m or not u:
+            raise AppError(404, 'Not Found', 'Membresía no encontrada', 'NOT_FOUND')
+        if _current_group_role(u, m) == 'GROUP_ADMIN' and (payload.status in {'SUSPENDED', 'ENDED', 'INACTIVE'} or payload.groupRole == 'MEMBER'):
+            if groups_repo.admin_count(self.db, group_id) <= 1:
+                raise AppError(409, 'Conflict', 'No se puede retirar al último administrador', 'CONFLICT')
         if payload.groupRole == 'GROUP_ADMIN':
-            if self._admin_count(group_id) >= 2 and global_role(u)!='GROUP_ADMIN':
-                raise AppError(409,'Conflict','Grupo ya tiene dos administradores','CONFLICT')
-            if global_role(u)!='GLOBAL_ADMIN': u.id_rol='R04'
+            if groups_repo.admin_count(self.db, group_id) >= 2 and _current_group_role(u, m) != 'GROUP_ADMIN':
+                raise AppError(409, 'Conflict', 'Grupo ya tiene dos administradores', 'CONFLICT')
+            if global_role(u) != 'GLOBAL_ADMIN':
+                u["id_rol"] = 'R04'
         elif payload.groupRole == 'MEMBER':
-            if global_role(u)!='GLOBAL_ADMIN': u.id_rol='R02'
+            if global_role(u) != 'GLOBAL_ADMIN':
+                u["id_rol"] = 'R02'
         if payload.status:
-            map_status={'ACTIVE':'activo','SUSPENDED':'inactivo','ENDED':'inactivo','INACTIVE':'inactivo'}
-            m.estado=map_status.get(payload.status, payload.status.lower())
-        self.db.add(u); self.db.add(m)
-        self.db.add(HistoricoMembresia(id_historico=f"HM-{uuid4().hex[:12]}", codigo_usuario=u.codigo, id_grupo=group_id, id_rol=u.id_rol, fecha_ingreso=_now(), fecha_fin=None if m.estado=='activo' else _now(), estado=m.estado))
-        self.db.flush()
-        return Membership(userId=u.codigo, groupId=group_id, groupRole='GROUP_ADMIN' if global_role(u)=='GROUP_ADMIN' else 'MEMBER', status='ACTIVE' if m.estado=='activo' else 'INACTIVE', period=m.periodo, fechaIngreso=_now(), fechaFin=None)
+            map_status = {'ACTIVE': 'activo', 'SUSPENDED': 'inactivo', 'ENDED': 'inactivo', 'INACTIVE': 'inactivo'}
+            m["estado"] = map_status.get(payload.status, payload.status.lower())
+        users_repo.update_user(self.db, u)
+        m = groups_repo.update_membership(self.db, m)
+        groups_repo.insert_historico(self.db, {
+            "id_historico": f"HM-{uuid4().hex[:12]}",
+            "codigo_usuario": u["codigo"],
+            "id_grupo": group_id,
+            "id_rol": u["id_rol"],
+            "fecha_ingreso": _now(),
+            "fecha_fin": None if m["estado"] == 'activo' else _now(),
+            "estado": m["estado"],
+        })
+        hist = groups_repo.first_historico(self.db, group_id, user_id)
+        return Membership(userId=u["codigo"], groupId=group_id, groupRole=_current_group_role(u, m), status=_map_membership_status(m["estado"]), period=m["periodo"], fechaIngreso=hist["fecha_ingreso"] if hist else _now(), fechaFin=None)
 
-    def membership_history(self, actor: Usuario, group_id: str, user_id: str):
-        if not (actor.codigo==user_id or is_global_admin(actor) or is_readonly_staff(actor) or self._is_group_admin_for(actor, group_id)):
-            raise AppError(403,'Forbidden','No autorizado','FORBIDDEN')
-        rows=self.db.execute(select(HistoricoMembresia).where(HistoricoMembresia.id_grupo==group_id, HistoricoMembresia.codigo_usuario==user_id).order_by(HistoricoMembresia.fecha_ingreso)).scalars().all()
-        out=[]
+    def membership_history(self, actor, group_id: str, user_id: str):
+        if not (actor["codigo"] == user_id or is_global_admin(actor) or is_readonly_staff(actor) or self._is_group_admin_for(actor, group_id)):
+            raise AppError(403, 'Forbidden', 'No autorizado', 'FORBIDDEN')
+        rows = groups_repo.historico_of(self.db, group_id, user_id)
+        out = []
         for h in rows:
-            out.append(MembershipHistorySegment(groupRole='GROUP_ADMIN' if h.id_rol=='R04' else 'MEMBER', status='ACTIVE' if h.estado=='activo' else 'INACTIVE', period='-', fechaIngreso=h.fecha_ingreso, fechaFin=h.fecha_fin))
+            out.append(MembershipHistorySegment(
+                groupRole='GROUP_ADMIN' if h["id_rol"] == 'R04' else 'MEMBER',
+                status=_map_membership_status(h["estado"]),
+                period=h.get("periodo", '-'),
+                fechaIngreso=h["fecha_ingreso"],
+                fechaFin=h["fecha_fin"],
+            ))
         return out

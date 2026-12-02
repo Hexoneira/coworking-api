@@ -19,5 +19,5 @@ class CreateLoanRequest(BaseModel):
     dueAt: datetime
 
 class ReturnLoanRequest(BaseModel):
-    outcome: str = Field(pattern='^(RETURNED_OK|RETURNED_DAMAGED|LOST)$')
+    outcome: str = Field(pattern='^(RETURNED|DAMAGED|LOST|RETURNED_OK|RETURNED_DAMAGED)$')
     notes: str | None = None

@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 from fastapi import Depends, Request
-from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.problem import AppError
-from app.db.session import get_db
-from app.models.tables import Usuario
+from app.db.connection import get_db
+from app.repositories import users_repo
 from app.services.sessions import get_session, is_password_change_required, validate_csrf
 
 
@@ -22,11 +21,11 @@ async def get_current_session(request: Request) -> dict:
     return session
 
 
-async def get_current_user(request: Request, session: dict = Depends(get_current_session), db: Session = Depends(get_db)) -> Usuario:
-    user = db.get(Usuario, session["user_id"])
-    if not user or not user.estado_activo:
+async def get_current_user(request: Request, session: dict = Depends(get_current_session), db=Depends(get_db)) -> dict:
+    user = users_repo.get_user(db, session["user_id"])
+    if not user or not user["estado_activo"]:
         raise AppError(401, "Authentication Required", "Sesión inválida", "AUTHENTICATION_REQUIRED")
-    if await is_password_change_required(user.codigo):
+    if await is_password_change_required(user["codigo"]):
         path = request.url.path
         allowed = path.endswith("/auth/session") or path.endswith("/auth/change-password") or path.endswith("/auth/logout")
         if not allowed:
@@ -51,5 +50,5 @@ ROLE_MAP = {
 }
 
 
-def global_role(user: Usuario) -> str:
-    return ROLE_MAP.get(user.id_rol, user.id_rol)
+def global_role(user: dict) -> str:
+    return ROLE_MAP.get(user["id_rol"], user["id_rol"])

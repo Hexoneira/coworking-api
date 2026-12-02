@@ -1,9 +1,8 @@
 from fastapi import APIRouter
-from sqlalchemy import text
 
 from app.core.problem import AppError
 from app.core.redis import redis_ping
-from app.db.session import SessionLocal
+from app.db.connection import connect, fetch_scalar
 
 router = APIRouter()
 
@@ -17,9 +16,12 @@ async def live():
 async def ready():
     db_ok = False
     try:
-        with SessionLocal() as db:
-            db.execute(text("SELECT 1"))
+        conn = connect()
+        try:
+            fetch_scalar(conn, "SELECT 1")
             db_ok = True
+        finally:
+            conn.close()
     except Exception:
         db_ok = False
     redis_ok = await redis_ping()
