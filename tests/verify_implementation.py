@@ -19,10 +19,14 @@ def check_imports():
     # Test 1: Users repo actualizado
     try:
         from app.repositories import users_repo
-        assert hasattr(users_repo, 'list_inactive_users'), "Falta list_inactive_users"
-        assert hasattr(users_repo, 'users_without_group'), "Falta users_without_group"
-        assert hasattr(users_repo, 'groups_without_members'), "Falta groups_without_members"
-        assert hasattr(users_repo, 'delete_user'), "Falta delete_user"
+        if not hasattr(users_repo, 'list_inactive_users'):
+            raise RuntimeError("Falta list_inactive_users")
+        if not hasattr(users_repo, 'users_without_group'):
+            raise RuntimeError("Falta users_without_group")
+        if not hasattr(users_repo, 'groups_without_members'):
+            raise RuntimeError("Falta groups_without_members")
+        if not hasattr(users_repo, 'delete_user'):
+            raise RuntimeError("Falta delete_user")
         print("✓ users_repo: nuevos métodos (alerts, delete) presentes")
     except Exception as e:
         errors.append(f"users_repo: {e}")
@@ -30,9 +34,12 @@ def check_imports():
     # Test 2: Users service actualizado
     try:
         from app.services import users_service
-        assert hasattr(users_service.UsersService, 'get_user_with_details'), "Falta get_user_with_details"
-        assert hasattr(users_service.UsersService, 'delete_user'), "Falta delete_user en service"
-        assert hasattr(users_service.UsersService, 'count'), "Falta count"
+        if not hasattr(users_service.UsersService, 'get_user_with_details'):
+            raise RuntimeError("Falta get_user_with_details")
+        if not hasattr(users_service.UsersService, 'delete_user'):
+            raise RuntimeError("Falta delete_user en service")
+        if not hasattr(users_service.UsersService, 'count'):
+            raise RuntimeError("Falta count")
         print("✓ users_service: nuevos métodos presentes")
     except Exception as e:
         errors.append(f"users_service: {e}")
@@ -49,13 +56,20 @@ def check_imports():
         from app.api.v1.endpoints import alerts
         import inspect
         # Verificar funciones async
-        assert hasattr(alerts, 'active_visits'), "Falta active_visits"
-        assert hasattr(alerts, 'groups_without_members'), "Falta groups_without_members"
-        assert hasattr(alerts, 'users_without_group'), "Falta users_without_group"
-        assert hasattr(alerts, 'inactive_users'), "Falta inactive_users"
-        assert hasattr(alerts, 'group_utilization'), "Falta group_utilization"
-        assert hasattr(alerts, 'set_db_role'), "Falta set_db_role"
-        assert hasattr(alerts, 'force_transaction_failure'), "Falta force_transaction_failure"
+        if not hasattr(alerts, 'active_visits'):
+            raise RuntimeError("Falta active_visits")
+        if not hasattr(alerts, 'groups_without_members'):
+            raise RuntimeError("Falta groups_without_members")
+        if not hasattr(alerts, 'users_without_group'):
+            raise RuntimeError("Falta users_without_group")
+        if not hasattr(alerts, 'inactive_users'):
+            raise RuntimeError("Falta inactive_users")
+        if not hasattr(alerts, 'group_utilization'):
+            raise RuntimeError("Falta group_utilization")
+        if not hasattr(alerts, 'set_db_role'):
+            raise RuntimeError("Falta set_db_role")
+        if not hasattr(alerts, 'force_transaction_failure'):
+            raise RuntimeError("Falta force_transaction_failure")
         print("✓ alerts.py: todos los endpoints nuevos presentes")
     except Exception as e:
         errors.append(f"alerts.py: {e}")
@@ -65,9 +79,12 @@ def check_imports():
         from app.api.v1.endpoints import users
         import inspect
         endpoints = [name for name, _ in inspect.getmembers(users, inspect.isfunction)]
-        assert 'get_user' in endpoints, "Falta get_user"
-        assert 'get_user_detail' in endpoints, "Falta get_user_detail"
-        assert 'delete_user' in endpoints, "Falta delete_user"
+        if 'get_user' not in endpoints:
+            raise RuntimeError("Falta get_user")
+        if 'get_user_detail' not in endpoints:
+            raise RuntimeError("Falta get_user_detail")
+        if 'delete_user' not in endpoints:
+            raise RuntimeError("Falta delete_user")
         print("✓ users.py: endpoints nuevos (/detail, DELETE) presentes")
     except Exception as e:
         errors.append(f"users.py: {e}")

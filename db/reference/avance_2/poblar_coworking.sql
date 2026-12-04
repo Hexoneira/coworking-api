@@ -150,18 +150,20 @@ INSERT INTO "DireccionComplementaria" ("id_complemento","id_direccion","orden","
 -- USUARIOS
 -- =====================================================================
 
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 -- 8 filas en Usuario
 -- Contraseña por defecto para desarrollo: "password123" (bcrypt cost 12)
--- Hashes únicos generados con passlib
+-- Hashes generados al aplicar el seed con pgcrypto
 INSERT INTO "Usuario" ("codigo","contrasena","nombres","apellidos","correo","totp_secret","estado_activo","id_rol","grupo_trabajo_id_grupo") VALUES
-('U001','$2b$12$H.pXQvXdeQKSkMMU9WxZCOoB9OC.VHZAtuxRlB2LqhNf9S21k3H82','María','Gómez','maria.gomez@coworking.com','JBSWY3DPEHPK3PXP',true,'R02','G-AZUL'),
-('U002','$2b$12$r/WJRiPQOOKBEAdfhDr.guo/sRMZ50l/5.QNx1DGyb7v.SH1vMGTO','Carlos','Pérez','carlos.perez@coworking.com','KRSXG5DSN5QXG5DS',true,'R01','G-AZUL'),
-('U003','$2b$12$MphVSxHYSyqlCp5Nz0kqXOgWAlAiiB89GKY6b9L6zc0AXyyc0KUwS','Ana','Rodríguez','ana.rodriguez@coworking.com','MFRGGZDFMZTWQ2LK',true,'R03','G-ROJO'),
-('U004','$2b$12$nqbNqBuFoynL7w8rhGnlcuzN8pUICfBhY1tN7l.DGZutThQxRwpe6','Pedro','López','pedro.lopez@coworking.com','PEDROSECRET123',true,'R04','G-VERDE'),
-('U005','$2b$12$3W7NKEsXEtZ3KbTQpiUWmuaUCrhxNmBSIGBQMJNeIW0CxSOov2jYS','Lucía','Vargas','lucia.vargas@coworking.com','LUCIASECRET123',true,'R05','G-AMARILLO'),
-('U006','$2b$12$N4GWKVu1F5aGLffKH/eVtOJjNtkSgWerT9h/BaiI99R3dIYE7uezy','Jorge','Méndez','jorge.mendez@coworking.com','JORGESECRET123',true,'R02','G-NARANJA'),
-('U007','$2b$12$TW7meLo2/6gcHOK9940OkeMokqCVh4mT3CtayIxUWdK6HYRV73kMu','Sara','Ortiz','sara.ortiz@coworking.com','SARASECRET123',false,'R03','G-NARANJA'),
-('U008','$2b$12$ldppzI0JdLODBjVLQNRwDuh9E5ies8i3w3.tQOWjGVD1.CPLjTMz6','Leo','Herrera','leo.herrera@coworking.com','LEOSECRET123',true,'R01','G-AZUL');
+('U001',crypt('password123', gen_salt('bf', 12)),'María','Gómez','maria.gomez@coworking.com','JBSWY3DPEHPK3PXP',true,'R02','G-AZUL'),
+('U002',crypt('password123', gen_salt('bf', 12)),'Carlos','Pérez','carlos.perez@coworking.com','KRSXG5DSN5QXG5DS',true,'R01','G-AZUL'),
+('U003',crypt('password123', gen_salt('bf', 12)),'Ana','Rodríguez','ana.rodriguez@coworking.com','MFRGGZDFMZTWQ2LK',true,'R03','G-ROJO'),
+('U004',crypt('password123', gen_salt('bf', 12)),'Pedro','López','pedro.lopez@coworking.com','PEDROSECRET123',true,'R04','G-VERDE'),
+('U005',crypt('password123', gen_salt('bf', 12)),'Lucía','Vargas','lucia.vargas@coworking.com','LUCIASECRET123',true,'R05','G-AMARILLO'),
+('U006',crypt('password123', gen_salt('bf', 12)),'Jorge','Méndez','jorge.mendez@coworking.com','JORGESECRET123',true,'R02','G-NARANJA'),
+('U007',crypt('password123', gen_salt('bf', 12)),'Sara','Ortiz','sara.ortiz@coworking.com','SARASECRET123',false,'R03','G-NARANJA'),
+('U008',crypt('password123', gen_salt('bf', 12)),'Leo','Herrera','leo.herrera@coworking.com','LEOSECRET123',true,'R01','G-AZUL');
 
 -- =====================================================================
 -- EXTERNOS (INVITADOS)
