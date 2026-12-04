@@ -5,7 +5,7 @@ from app.core.idempotency import begin_idempotent_request, store_idempotent_resp
 from app.core.pagination import paginate
 from app.db.connection import get_db
 from app.schemas.common import PaginatedResponse
-from app.schemas.users import CreateUserRequest, UpdateProfileRequest, UpdateUserRequest, UserResponse
+from app.schemas.users import CreateUserRequest, UpdateProfileRequest, UpdateUserRequest, UserResponse, UserDetailResponse
 from app.services.users_service import UsersService
 
 router = APIRouter()
@@ -85,10 +85,13 @@ async def get_user(userId: str, db = Depends(get_db), user=Depends(get_current_u
     return UsersService(db).get_user(user, userId)
 
 
-@router.get('/users/{userId}/details', response_model=UserResponse)
+@router.get('/users/{userId}/details', response_model=UserDetailResponse)
 async def get_user_detail(userId: str, db = Depends(get_db), user=Depends(get_current_user)):
     """Detalle de usuario con joins de 3+ tablas y LEFT JOIN para mostrar ceros."""
     return UsersService(db).get_user_with_details(user, userId)
+
+
+@router.patch('/users/{userId}', response_model=UserResponse)
 async def patch_user(userId: str, payload: UpdateUserRequest, db = Depends(get_db), user=Depends(get_current_user), _=Depends(require_csrf)):
     return await UsersService(db).patch_user(user, userId, payload)
 
@@ -108,12 +111,6 @@ async def password_reset_user(userId: str, response: Response, db = Depends(get_
     await UsersService(db).password_reset(user, userId)
     response.status_code = 204
     return response
-
-
-@router.get('/users/{userId}', response_model=UserResponse)
-async def get_user_detail(userId: str, db = Depends(get_db), user=Depends(get_current_user)):
-    """Detalle de usuario con joins de 3+ tablas y LEFT JOIN para mostrar ceros."""
-    return UsersService(db).get_user_with_details(user, userId)
 
 
 @router.delete('/users/{userId}', response_model=UserResponse)
