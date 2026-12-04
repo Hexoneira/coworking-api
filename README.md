@@ -80,6 +80,8 @@ python -m app.scripts.apply_sql db/reference/avance_2/vistas_permisos_coworking.
 
 Equivalente con psql: `psql -d coworking -f db/reference/avance_2/esquema_coworking.sql` (etc.). La parte v1 dentro de esos archivos es idempotente (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, catálogos con `WHERE NOT EXISTS`); `esquema_` hace drop de las tablas base igual que en el Avance 2.
 
+> Requisito: la extensión `pgcrypto` debe estar disponible en PostgreSQL (incluida en paquetes estándar `postgresql-contrib` o `postgresql-server`). El seed `poblar_coworking.sql` la habilita con `CREATE EXTENSION IF NOT EXISTS pgcrypto` y genera los hashes bcrypt mediante `crypt('password123', gen_salt('bf', 12))`.
+
 ## Ejecutar
 
 > Levantar el servidor
@@ -105,7 +107,7 @@ Las pruebas usan PostgreSQL real (con `fakeredis` para Redis) y limpian los dato
 
 ## Usuarios de prueba (seed)
 
-`U001`–`U008`, contraseña `password123` (hashes bcrypt en `poblar_coworking.sql`). `U002`/`U008` son administrador global (R01); `U004` es coordinador de grupo (R04).
+`U001`–`U008`, contraseña `password123` (hashes generados al aplicar el seed con `pgcrypto` en `poblar_coworking.sql`). `U002`/`U008` son administrador global (R01); `U004` es coordinador de grupo (R04).
 
 ## Roles de base de datos
 
