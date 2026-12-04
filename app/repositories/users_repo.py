@@ -13,7 +13,7 @@ SQL_LIST_USERS = """
       AND (CAST(%(role)s AS varchar) IS NULL OR id_rol = %(role)s)
       AND (CAST(%(group_id)s AS varchar) IS NULL OR grupo_trabajo_id_grupo = %(group_id)s)
       AND (CAST(%(active)s AS boolean) IS NULL OR estado_activo = %(active)s)
-    ORDER BY codigo
+    ORDER BY lower(nombres), lower(apellidos), codigo
 """
 SQL_MIN_HISTORICO_INGRESO = 'SELECT MIN(fecha_ingreso) AS created_at FROM "HistoricoMembresia" WHERE codigo_usuario = %(id)s'
 SQL_INSERT_USER = """

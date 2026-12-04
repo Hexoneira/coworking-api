@@ -124,7 +124,7 @@ async def group_utilization(db = Depends(get_db), user=Depends(get_current_user)
             2
         ) AS porcentaje_prestado
     FROM "GrupoTrabajo" gt
-    LEFT JOIN "Elemento" e ON e.id_grupo_trabajo = gt.id_grupo AND e.estado_activo = TRUE
+    LEFT JOIN "Elemento" e ON e.id_grupo_trabajo = gt.id_grupo AND e.id_estado_elemento <> 'EELE05'
     LEFT JOIN "Prestamo" p ON p.id_elemento = e.id_elemento 
         AND p.id_estado_prestamo = 'EP02' AND p.devolucion_real IS NULL
     WHERE gt.estado_activo = TRUE

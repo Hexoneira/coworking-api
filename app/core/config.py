@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     app_name: str = "coworking-api"
     log_level: str = "INFO"
 
-    database_url: str = Field(default="postgresql+psycopg://user:password@localhost:5432/coworking")
+    database_url: str = Field(...)  # obligatorio: se lee de DATABASE_URL, nunca del código
     redis_url: str = Field(default="redis://localhost:6379/0")
 
     session_cookie_name: str = "session"
