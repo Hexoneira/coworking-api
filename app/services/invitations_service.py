@@ -139,7 +139,7 @@ class InvitationsService:
             raise AppError(404, 'Not Found', 'Invitación no encontrada', 'NOT_FOUND')
         if not (is_global_admin(actor) or actor["codigo"] == v["id_usuario_anfitrion"]):
             raise AppError(403, 'Forbidden', 'No autorizado', 'FORBIDDEN')
-        if v["estado"] == 'En curso':
+        if v["estado"] == 'En curso' and v["fecha_hora_ingreso"] is not None:
             raise AppError(409, 'Conflict', 'Invitación en curso', 'CONFLICT')
         v["estado"] = 'Cancelada'
         row = invitations_repo.update_visita(self.db, v)
