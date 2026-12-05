@@ -4,7 +4,7 @@ from datetime import datetime
 
 from app.core.problem import AppError
 from app.core.rbac import is_global_admin
-from app.repositories import spaces_repo
+from app.repositories import addresses_repo, spaces_repo
 from app.schemas.spaces import (
     AvailabilityConflict,
     AvailabilityItem,
@@ -21,7 +21,7 @@ OP_MAP = {'ESE01': 'OPERATIONAL', 'ESE03': 'MAINTENANCE', 'ESE05': 'INACTIVE', '
 OP_ID = {'OPERATIONAL': 'ESE01', 'MAINTENANCE': 'ESE03', 'INACTIVE': 'ESE05'}
 
 
-def space_to_schema(s: dict) -> Space:
+def space_to_schema(s: dict, address=None) -> Space:
     tipo = s.get("tipo_codigo") or s["id_tipo_espacio"]
     est = s.get("estado_codigo") or s["id_estado_espacio"]
     return Space(
@@ -32,6 +32,7 @@ def space_to_schema(s: dict) -> Space:
         usageMode=USAGE_MAP.get(s["modalidad_uso"], 'RESERVABLE'),
         operationalStatus=OP_MAP.get(est, OP_MAP.get(s["id_estado_espacio"], 'OPERATIONAL')),
         locationId=s["id_direccion"],
+        address=address,
     )
 
 
@@ -41,7 +42,8 @@ class SpacesService:
 
     def list(self, *, type=None, usageMode=None, operationalStatus=None, minCapacity=None):
         rows = spaces_repo.list_spaces(self.db)
-        out = [space_to_schema(s) for s in rows]
+        addr_map = addresses_repo.list_addresses_map(self.db)
+        out = [space_to_schema(s, addr_map.get(s["id_direccion"])) for s in rows]
         if type:
             out = [s for s in out if s.type == type]
         if usageMode:
@@ -56,22 +58,24 @@ class SpacesService:
         if not is_global_admin(actor):
             raise AppError(403, 'Forbidden', 'No autorizado', 'FORBIDDEN')
         sid = f"ESP-{__import__('uuid').uuid4().hex[:8].upper()}"
+        dir_id = f"DIR-{__import__('uuid').uuid4().hex[:8].upper()}"
+        address = addresses_repo.insert_address(self.db, dir_id, payload.address.model_dump())
         row = spaces_repo.insert_space(self.db, {
             "id_espacio": sid,
             "nombre": payload.name,
             "capacidad_maxima": payload.capacity,
             "modalidad_uso": USAGE_DB.get(payload.usageMode, payload.usageMode),
             "id_tipo_espacio": payload.typeId,
-            "id_direccion": payload.locationId,
+            "id_direccion": dir_id,
             "id_estado_espacio": OP_ID.get(payload.operationalStatus, 'ESE01'),
         })
-        return space_to_schema(row)
+        return space_to_schema(row, address)
 
     def get(self, space_id: str):
         s = spaces_repo.get_space(self.db, space_id)
         if not s:
             raise AppError(404, 'Not Found', 'Espacio no encontrado', 'NOT_FOUND')
-        return space_to_schema(s)
+        return space_to_schema(s, addresses_repo.get_address(self.db, s["id_direccion"]))
 
     def patch(self, actor, space_id: str, payload: UpdateSpaceRequest):
         if not is_global_admin(actor):
@@ -89,9 +93,10 @@ class SpacesService:
             s["modalidad_uso"] = USAGE_DB.get(payload.usageMode, payload.usageMode)
         if payload.operationalStatus is not None:
             s["id_estado_espacio"] = OP_ID.get(payload.operationalStatus, payload.operationalStatus)
-        if payload.locationId is not None:
-            s["id_direccion"] = payload.locationId
-        return space_to_schema(spaces_repo.update_space(self.db, s))
+        address = None
+        if payload.address is not None:
+            address = addresses_repo.update_address(self.db, s["id_direccion"], payload.address.model_dump())
+        return space_to_schema(spaces_repo.update_space(self.db, s), address or addresses_repo.get_address(self.db, s["id_direccion"]))
 
     def availability(self, starts_at: datetime, ends_at: datetime, space_id: str | None = None):
         if ends_at <= starts_at:

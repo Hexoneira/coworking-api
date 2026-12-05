@@ -1,6 +1,8 @@
 from datetime import datetime
 from pydantic import BaseModel, Field
 
+from app.schemas.address import Address, AddressInput
+
 class Space(BaseModel):
     id: str
     name: str
@@ -9,6 +11,7 @@ class Space(BaseModel):
     usageMode: str
     operationalStatus: str
     locationId: str
+    address: Address | None = None
 
 class CreateSpaceRequest(BaseModel):
     name: str
@@ -16,7 +19,7 @@ class CreateSpaceRequest(BaseModel):
     capacity: int = Field(ge=1)
     usageMode: str
     operationalStatus: str = 'OPERATIONAL'
-    locationId: str
+    address: AddressInput
 
 class UpdateSpaceRequest(BaseModel):
     name: str | None = None
@@ -24,7 +27,7 @@ class UpdateSpaceRequest(BaseModel):
     capacity: int | None = Field(default=None, ge=1)
     usageMode: str | None = None
     operationalStatus: str | None = None
-    locationId: str | None = None
+    address: AddressInput | None = None
 
 class AvailabilityConflict(BaseModel):
     reservationId: str

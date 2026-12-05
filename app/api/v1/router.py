@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import auth, health, users, groups, spaces, reservations, categories, objects, loans, invitations, guest_pass, access_events, incidents, reports, alerts
+from app.api.v1.endpoints import auth, health, users, groups, spaces, reservations, categories, objects, loans, invitations, guest_pass, access_events, incidents, reports, alerts, addresses
 
 api_router = APIRouter()
 api_router.include_router(health.router, tags=["health"])
@@ -18,3 +18,4 @@ api_router.include_router(access_events.router, prefix="/api/v1", tags=["access-
 api_router.include_router(incidents.router, prefix="/api/v1", tags=["incidents"])
 api_router.include_router(reports.router, prefix="/api/v1", tags=["reports"])
 api_router.include_router(alerts.router, prefix="/api/v1", tags=["alerts", "views"])
+api_router.include_router(addresses.router, prefix="/api/v1", tags=["addresses"])

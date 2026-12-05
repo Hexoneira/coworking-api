@@ -10,7 +10,8 @@ router=APIRouter()
 
 @router.get('/invitations', response_model=PaginatedResponse[Invitation])
 async def list_invitations(page:int=1,pageSize:int=20,hostId:str|None=None,status:str|None=None,db = Depends(get_db),user=Depends(get_current_user)):
-    items=InvitationsService(db).list_invitations(user, host_id=hostId, status=status)
+    host = user["codigo"] if hostId == "me" else hostId
+    items=InvitationsService(db).list_invitations(user, host_id=host, status=status)
     return paginate([i.model_dump() for i in items],page,pageSize)
 
 @router.post('/invitations', response_model=GuestPass, status_code=201)
